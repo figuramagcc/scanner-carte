@@ -29,8 +29,8 @@ function archivio_() {
   if (!sheetId) {
     const ss = SpreadsheetApp.create(NOME + ' - elenco');
     const s = ss.getSheets()[0];
-    s.getRange('A:H').setNumberFormat('@');
-    s.appendRow(['id', 'data', 'gioco', 'lingua', 'codice', 'foto fronte', 'foto retro', 'note']);
+    s.getRange('A:L').setNumberFormat('@');
+    s.appendRow(['id', 'data', 'gioco', 'lingua', 'codice', 'foto fronte', 'foto retro', 'note', 'nome', 'set', 'numero', 'rarità']);
     s.setFrozenRows(1);
     sheetId = ss.getId();
     DriveApp.getFileById(sheetId).moveTo(folder);
@@ -55,6 +55,11 @@ function doPost(e) {
     if (CHIAVE.length < 12 || d.key !== CHIAVE) return risposta_({ ok: false, error: 'chiave errata o troppo corta' });
     lock.waitLock(30000);
     const a = archivio_();
+    // fogli creati con la prima versione: aggiunge le colonne del nome
+    if (a.sheet.getRange(1, 9).getValue() !== 'nome') {
+      a.sheet.getRange('I:L').setNumberFormat('@');
+      a.sheet.getRange(1, 9, 1, 4).setValues([['nome', 'set', 'numero', 'rarità']]);
+    }
     const id = testo_(d.id);
     const last = a.sheet.getLastRow();
     const ids = last > 1 ? a.sheet.getRange(2, 1, last - 1, 1).getDisplayValues().map(function (r) { return r[0]; }) : [];
@@ -65,7 +70,8 @@ function doPost(e) {
       return a.folder.createFile(blob).getUrl();
     };
     a.sheet.appendRow([id, testo_(d.date), testo_(d.game), testo_(d.lang), testo_(d.code),
-      salva(d.fronte, 'fronte'), salva(d.retro, 'retro'), '']);
+      salva(d.fronte, 'fronte'), salva(d.retro, 'retro'), '',
+      testo_(d.name), testo_(d.set), testo_(d.number), testo_(d.rarity)]);
     return risposta_({ ok: true });
   } catch (err) {
     return risposta_({ ok: false, error: String(err) });
