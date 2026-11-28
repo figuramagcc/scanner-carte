@@ -30,6 +30,7 @@ select,.f input{width:100%;font-size:15px;padding:10px;border-radius:6px;border:
 .card .mid{flex:1;min-width:0}
 .card .mid input{width:100%}
 .card .nm{display:block;font-size:14px;margin-top:4px;color:#fff}
+.card .lg{width:auto;font-size:13px;padding:4px 6px;margin-top:4px;border-radius:6px;border:1px solid #555;background:#14161a;color:#fff}
 details{margin-top:12px;background:#1c1f26;border-radius:8px;padding:10px}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
@@ -333,7 +334,8 @@ function update(c){
   r.inp.disabled = c.sent;
   const st = c.sent ? "Inviata a Drive" : c.state === "lettura" ? "Lettura del codice..." : c.state === "ok" ? "Codice pronto" : "DA CONTROLLARE";
   r.name.textContent = c.name ? c.name + (c.number && c.number !== c.code ? "  " + c.number : "") + (c.setName ? " · " + c.setName : "") : "";
-  r.note.textContent = st + " - " + c.game + " " + c.lang + (c.error ? " - " + c.error : "");
+  r.lg.value = c.lang; r.lg.disabled = c.sent || c.lang === "AUTO"; r.lg.style.display = c.lang === "AUTO" ? "none" : "";
+  r.note.textContent = st + " - " + c.game + (c.lang === "AUTO" ? "" : " " + c.lang) + (c.error ? " - " + c.error : "");
   r.note.className = c.state === "controllare" || c.error ? "warn" : "";
   r.ok.style.display = c.state === "controllare" ? "" : "none";
   counts();
@@ -346,7 +348,12 @@ function addRow(c){
   const mid = document.createElement("div"); mid.className = "mid";
   const inp = document.createElement("input"); inp.placeholder = "Codice";
   const name = document.createElement("b"); name.className = "nm";
-  const note = document.createElement("small"); mid.append(inp, name, note);
+  const note = document.createElement("small");
+  // lingua della singola carta, correggibile a mano
+  const lg = document.createElement("select"); lg.className = "lg";
+  for(const l of LANGS[c.game] || []) lg.add(new Option(l, l));
+  lg.onchange = () => { c.lang = lg.value; c.state = "controllare"; c.edited = true; c.name = ""; c.error = "premi OK per aggiornare il nome"; save(c); };
+  mid.append(inp, name, lg, note);
   inp.oninput = () => { c.code = inp.value; c.state = "controllare"; c.edited = true; c.name = ""; save(c); };
   const ok = document.createElement("button"); ok.textContent = "OK";
   ok.onclick = async () => {
@@ -362,7 +369,7 @@ function addRow(c){
     cards.splice(cards.indexOf(c),1); store("delete", c.id); urls.forEach(URL.revokeObjectURL); rows.delete(c.id); row.remove(); counts();
   };
   row.append(mid, ok, del); $("list").prepend(row);
-  rows.set(c.id, {inp, name, note, ok}); update(c);
+  rows.set(c.id, {inp, name, lg, note, ok}); update(c);
 }
 function render(){ rows.clear(); $("list").textContent = ""; cards.forEach(addRow); counts(); }
 
@@ -388,13 +395,25 @@ function parseCode(text, game, fixedSet){
   }
   const n = t.match(/([0-9OIl]{3}) ?\/ ?([0-9OIl]{3})/);
   if(!n) return null;
-  let set = fixedSet;
-  if(!set){
-    const west = t.match(/\b([A-Z]{3}) ?IT\b/);
-    const asia = t.match(/\b(CSV?\d{1,2}(?:\.\d)?[A-Z]?|SV\d{1,2}[A-Z]?|SM\d{1,2}[A-Z]?|S\d{1,2}[A-Z]?|M\d[A-Z]?)\b/i);
-    set = west ? west[1] : asia ? asia[1].toUpperCase() : "";
-  }
-  return {code: (set ? set + " " : "") + dig(n[1]) + "/" + dig(n[2]), full: !!set};
+  // carte occidentali recenti: sigla set + lingua stampate in basso (es. "PAL IT 001/193")
+  const west = t.match(/\b([A-Z]{3}) ?(EN|IT|FR|DE|ES)\b/);
+  const asia = t.match(/\b(CSV?\d{1,2}(?:\.\d)?[A-Z]?|SV\d{1,2}[A-Z]?|SM\d{1,2}[A-Z]?|S\d{1,2}[A-Z]?|M\d[A-Z]?)\b/i);
+  const lang = west ? west[2] : asia ? (/^CS/i.test(asia[1]) ? "CN" : "JP") : "";
+  const set = fixedSet || (west ? west[1] : asia ? asia[1].toUpperCase() : "");
+  return {code: (set ? set + " " : "") + dig(n[1]) + "/" + dig(n[2]), full: !!set, lang};
+}
+// One Piece: il codice è uguale in ogni lingua, quindi si guarda il testo della carta.
+// Se l'OCR inglese trova parole inglesi comuni la carta è EN, altrimenti JP.
+// solo parole di almeno 3 lettere: quelle più corte comparirebbero per caso anche leggendo il giapponese
+const EN_WORDS = ["the","your","this","you","may","card","cards","opponent","opponent's","turn","character","characters","add","hand","deck","play","rest","gains","during","from","when","then","other","and","give","power","cost","base","attack","attacking","leader","life","trash","draw","reveal","place","bottom","top","instead"];
+async function readLangOP(w, bmp){
+  const c = document.createElement("canvas"); const sx = bmp.width*0.05, sw = bmp.width*0.9, sy = bmp.height*0.45, sh = bmp.height*0.42;
+  c.width = 1600; c.height = Math.round(1600*sh/sw);
+  const g = c.getContext("2d"); g.filter = "grayscale(1) contrast(1.4)";
+  g.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  const words = (await w.recognize(c)).data.text.toLowerCase().match(/[a-z']+/g) || [];
+  const hits = new Set(words.filter(x => EN_WORDS.includes(x)));
+  return hits.size >= 2 ? "EN" : "JP";
 }
 function band(bmp, x0, x1, invert){
   const sx = bmp.width*x0, sw = bmp.width*(x1-x0), sy = bmp.height*0.80, sh = bmp.height*0.19;
@@ -407,18 +426,21 @@ async function readCode(c){
   const w = await getWorker(), bmp = await createImageBitmap(c.fronte);
   const side = c.game === "One Piece" ? [0.45, 1] : [0, 0.6];
   const passes = [[...side,false], [...side,true], [0,1,false], [0,1,true]];
-  const found = new Map();
+  const found = new Map(), langVotes = {};
   for(const p of passes){
     const r = parseCode((await w.recognize(band(bmp, ...p))).data.text, c.game, c.set);
     if(!r) continue;
+    if(r.lang) langVotes[r.lang] = (langVotes[r.lang] || 0) + 1;
     const f = found.get(r.code) || {...r, n:0}; f.n++; found.set(r.code, f);
     if(f.n >= 2 && f.full) break;
   }
+  let lang = Object.keys(langVotes).sort((a,b) => langVotes[b] - langVotes[a])[0] || "";
+  if(c.lang === "AUTO" && c.game === "One Piece") lang = await readLangOP(w, bmp);
   const list = [...found.values()].sort((a,b) => (b.full - a.full) || (b.n - a.n));
   const best = list[0];
-  if(!best) return {code:"", sure:false};
+  if(!best) return {code:"", sure:false, lang};
   // sicuro solo se letto due volte uguale e senza un'altra lettura altrettanto frequente
-  return {code: best.code, sure: best.full && best.n >= 2 && !list.some(o => o !== best && o.full && o.n >= best.n)};
+  return {code: best.code, sure: best.full && best.n >= 2 && !list.some(o => o !== best && o.full && o.n >= best.n), lang};
 }
 function enqueue(c){
   queue = queue.then(async () => {
@@ -427,10 +449,16 @@ function enqueue(c){
       const r = await readCode(c);
       if(c.edited) return;
       c.code = r.code; c.state = r.sure ? "ok" : "controllare";
+      const auto = c.lang === "AUTO";
+      if(auto){
+        c.lang = r.lang || (c.game === "One Piece" ? "EN" : "IT");
+        if(!r.lang){ c.state = "controllare"; c.error = "lingua non riconosciuta: controllala"; }
+      }
       if(c.code){
         const found = await identify(c);
         if(c.edited) return;
         if(!found){ c.state = "controllare"; c.error = c.error || "nome non trovato: controlla il codice"; }
+        else if(auto && !r.lang && c.game !== "One Piece"){ c.state = "controllare"; c.error = "lingua non riconosciuta: controllala"; }
       }
     } catch(e) { if(c.edited) return; c.state = "controllare"; c.error = "lettura non disponibile, controlla la connessione"; }
     save(c); autoSend();
@@ -463,7 +491,7 @@ async function identify(c){
   const m = code.match(/^(?:(\S+)\s+)?(\d+)\/(\d+)$/);
   if(!m) return false;
   const setCode = m[1], num = m[2], total = m[3];
-  const lang = {IT:"it", JP:"ja", KR:"ko", CN:"zh-cn"}[c.lang] || "en";
+  const lang = {IT:"it", FR:"fr", DE:"de", ES:"es", JP:"ja", KR:"ko", CN:"zh-cn"}[c.lang] || "en";
   c.number = num + "/" + total;
   let ids = [];
   if(setCode && lang !== "it" && lang !== "en") ids = [setCode];          // sigle asiatiche (SV2a, SV8...) = id del set
@@ -515,11 +543,12 @@ function autoSend(){ if($("auto").checked && $("url").value && $("key").value) s
 $("send").onclick = sendAll;
 
 // ---------- impostazioni ----------
-const LANGS = {"One Piece":["EN","JP"], "Pokemon":["IT","JP","KR","CN"]};
+const LANGS = {"One Piece":["EN","JP"], "Pokemon":["IT","EN","FR","DE","ES","JP","KR","CN"]};
 function langs(sel){
   $("lang").textContent = "";
+  $("lang").add(new Option("Lingua automatica", "AUTO"));
   for(const l of LANGS[$("game").value]) $("lang").add(new Option(l, l));
-  if(sel) $("lang").value = sel;
+  $("lang").value = sel && [...$("lang").options].some(o => o.value === sel) ? sel : "AUTO";
   $("set").style.display = $("game").value === "Pokemon" ? "" : "none";
 }
 const saved = (() => { try { return JSON.parse(localStorage.getItem("settings") || "{}"); } catch(e) { return {}; } })();
