@@ -41,6 +41,8 @@ details{margin-top:12px;background:#1c1f26;border-radius:8px;padding:10px}
 <div class="f"><input id="set" placeholder="Sigla set Pokemon (facoltativa, se il lotto e dello stesso set)" autocapitalize="characters"></div>
 <div id="wrap"><video id="video" playsinline muted></video><div id="guide"></div></div>
 <div id="status">Fissa il telefono sul supporto, poi avvia la fotocamera.</div>
+<button id="backShot" class="main" style="display:none;background:#16a34a;font-size:18px;padding:16px">SCATTA RETRO</button>
+<label style="margin-top:4px"><input id="manual" type="checkbox"> Fronte e retro con tasto: il fronte si scatta da solo, poi giri la carta e premi SCATTA RETRO (non serve il campione di retro)</label>
 <button id="start" class="main">1. Avvia fotocamera</button>
 <button id="bg" disabled>2. Registra il tappetino vuoto</button>
 <button id="back" disabled>3. Registra un campione di retro (uno per gioco)</button>
@@ -226,6 +228,34 @@ function beep(freq, times){
   } catch(e) {}
 }
 
+// ---------- modalità con tasto: fronte automatico, poi SCATTA RETRO ----------
+let waitingBack = false;
+const manual = () => $("manual").checked;
+function showBackBtn(on){ waitingBack = on; $("backShot").style.display = on ? "" : "none"; }
+async function captureFront(img){
+  pending = [{blob: await photo(), score: 0}];
+  lastShot = new Uint8ClampedArray(img);
+  showBackBtn(true); beep(800, 1);
+  say("FRONTE acquisito. Gira la carta e premi SCATTA RETRO.");
+}
+$("backShot").onclick = async () => {
+  if(!waitingBack || busy) return;
+  busy = true;
+  try {
+    await new Promise(r => setTimeout(r, 400));          // lascia fermare il telefono dopo il tocco
+    const img = sample();
+    if(coverage(img, background) <= +$("pres").value){ say("Non vedo la carta nella cornice: rimettila e premi di nuovo SCATTA RETRO."); return; }
+    const retro = await photo(), fronte = pending[0].blob;
+    pending = []; lastShot = new Uint8ClampedArray(img); prev = null; stable = 0;
+    showBackBtn(false);
+    const card = {id: Date.now(), code:"", state:"lettura", sent:false, game:$("game").value, lang:$("lang").value,
+      set:$("set").value.trim().toUpperCase(), fronte, retro};
+    cards.push(card); store("put", card); addRow(card); counts(); enqueue(card);
+    beep(1200, 2); say("Carta completa. Togli la carta e appoggia il FRONTE della prossima.");
+  } catch(e) { say("Errore: " + e.message); }
+  finally { busy = false; }
+};
+
 // Ogni carta = due foto. Il retro è quella delle due più simile al campione di retro:
 // il confronto relativo regge anche quando luce ed esposizione cambiano da una carta all'altra.
 async function capture(img, score){
@@ -259,13 +289,19 @@ async function tick(){
       if(!present && stable >= 2){ lastShot = null; lastScore = null; }   // carta tolta: pronto per il lato/carta successivo
       let changed = !lastShot || coverage(img, lastShot) > +$("pres").value;
       let score = null;
-      if(present && stable >= STABLE_FRAMES){
+      if(present && stable >= STABLE_FRAMES && !manual()){
         score = backScore(img);
         // carta girata sul posto: l'immagine cambia poco, ma la somiglianza al retro cambia molto
         if(!changed && lastScore !== null && Math.abs(score - lastScore) > 0.15) changed = true;
       }
-      guide.classList.toggle("ok", present && !changed);
-      if(present && changed && score !== null){ stable = 0; await capture(img, score); }
+      if(manual()){
+        // modalità con tasto: il fronte si scatta da solo, poi si aspetta il tasto SCATTA RETRO
+        guide.classList.toggle("ok", present && (waitingBack || !changed));
+        if(!waitingBack && present && changed && stable >= STABLE_FRAMES){ stable = 0; await captureFront(img); }
+      } else {
+        guide.classList.toggle("ok", present && !changed);
+        if(present && changed && score !== null){ stable = 0; await capture(img, score); }
+      }
     } catch(e) { say("Errore: " + e.message); }
     busy = false;
   }
@@ -301,7 +337,7 @@ video.addEventListener("resize", () => {
   if(background && orient !== null && o !== orient){ background = null; stop(); $("run").disabled = true; say("Schermo ruotato: registra di nuovo il tappetino vuoto."); }
   orient = o;
 });
-function ready(){ $("run").disabled = !(background && backs.length); }
+function ready(){ $("run").disabled = !(background && (backs.length || manual())); }
 function stop(){ running = false; $("run").textContent = "4. Avvia scansione"; }
 
 $("bg").onclick = async () => {
@@ -310,7 +346,7 @@ $("bg").onclick = async () => {
   for(let k=0;k<6;k++){ frames.push(new Uint8ClampedArray(sample())); await new Promise(r => setTimeout(r, 120)); }
   background = calibrate(frames); bgHi = grab(video, area(video.videoWidth, video.videoHeight));
   $("bg").disabled = false; $("back").disabled = false; ready();
-  say((backs.length ? "Tappetino registrato. Puoi avviare la scansione." : "Ora appoggia il retro di una carta nella cornice e premi il pulsante 3.") + " (soglie " + PIX + "/" + STABLE_DIFF.toFixed(1) + ")");
+  say((backs.length || manual() ? "Tappetino registrato. Puoi avviare la scansione." : "Ora appoggia il retro di una carta nella cornice e premi il pulsante 3.") + " (soglie " + PIX + "/" + STABLE_DIFF.toFixed(1) + ")");
 };
 $("back").onclick = () => {
   const img = sample();
@@ -322,9 +358,9 @@ $("back").onclick = () => {
 $("run").onclick = () => {
   if(running){ stop(); say("Scansione in pausa."); return; }
   running = true; prev = null; stable = 0; lastShot = null; lastScore = null;
-  $("run").textContent = "Metti in pausa"; say("Appoggia una carta nella cornice."); tick();
+  $("run").textContent = "Metti in pausa"; say(manual() ? "Appoggia il FRONTE della carta nella cornice." : "Appoggia una carta nella cornice."); tick();
 };
-$("discard").onclick = () => { pending = []; say("Carta in corso scartata. Togli la carta e ricomincia."); };
+$("discard").onclick = () => { pending = []; showBackBtn(false); say("Carta in corso scartata. Togli la carta e ricomincia."); };
 $("clearBacks").onclick = () => {
   if($("clearBacks").dataset.sure !== "1"){ arm($("clearBacks")); return; }
   backs = []; try { localStorage.removeItem("backs"); } catch(e) {}
@@ -581,7 +617,9 @@ const saved = (() => { try { return JSON.parse(localStorage.getItem("settings") 
 if(saved.game) $("game").value = saved.game;
 langs(saved.lang);
 $("url").value = saved.url || ""; $("key").value = saved.key || ""; $("auto").checked = !!saved.auto;
-function keep(){ try { localStorage.setItem("settings", JSON.stringify({game:$("game").value, lang:$("lang").value, url:$("url").value.trim(), key:$("key").value, auto:$("auto").checked})); } catch(e) {} }
+$("manual").checked = saved.manual !== false;           // modalità con tasto attiva di default
+function keep(){ try { localStorage.setItem("settings", JSON.stringify({game:$("game").value, lang:$("lang").value, url:$("url").value.trim(), key:$("key").value, auto:$("auto").checked, manual:$("manual").checked})); } catch(e) {} }
+$("manual").onchange = () => { keep(); pending = []; showBackBtn(false); ready(); };
 $("game").onchange = () => { langs(); $("set").value = ""; keep(); };
 for(const id of ["lang","url","key","auto"]) $(id).onchange = keep;
 
