@@ -12,6 +12,8 @@ h1{font-size:18px;margin:0 0 8px}
 video{width:100%;display:block;border-radius:8px}
 #guide{position:absolute;border:3px dashed #fff;border-radius:8px;pointer-events:none}
 #guide.ok{border:4px solid #35d07f}
+.zone{position:absolute;border:2px dashed rgba(255,210,0,.9);border-radius:4px;color:#ffd200;font-size:11px;line-height:1;padding:2px 3px;text-shadow:0 0 3px #000;display:flex}
+#zCode{align-items:flex-end;justify-content:flex-end;border-color:rgba(0,220,255,.9);color:#00dcff}
 #status{padding:10px;margin:8px 0;background:#232730;border-radius:8px;text-align:center;font-size:15px}
 button{font-size:15px;padding:12px;border:0;border-radius:8px;background:#3a4150;color:#fff;width:100%;margin-top:6px}
 button.main{background:#2563eb}
@@ -39,7 +41,7 @@ details{margin-top:12px;background:#1c1f26;border-radius:8px;padding:10px}
 <h1>Scanner carte Figurama</h1>
 <div class="row f"><select id="game"><option>One Piece</option><option>Pokemon</option></select><select id="lang"></select></div>
 <div class="f"><input id="set" placeholder="Sigla set Pokemon (facoltativa, se il lotto e dello stesso set)" autocapitalize="characters"></div>
-<div id="wrap"><video id="video" playsinline muted></video><div id="guide"></div></div>
+<div id="wrap"><video id="video" playsinline muted></video><div id="guide"><div class="zone" id="zName">nome</div><div class="zone" id="zCode">codice</div></div></div>
 <div id="status">Fissa il telefono sul supporto, poi avvia la fotocamera.</div>
 <button id="shot" class="main" style="display:none;font-size:20px;padding:20px">SCATTA FRONTE</button>
 <label style="margin-top:4px"><input id="manual" type="checkbox"> Scatto con tasti: premi SCATTA FRONTE, giri la carta, premi SCATTA RETRO (non serve il campione di retro)</label>
@@ -394,7 +396,7 @@ function update(c){
   if(document.activeElement !== r.inp) r.inp.value = c.code;
   r.inp.disabled = c.sent;
   const st = c.sent ? "Inviata a Drive" : c.state === "lettura" ? "Lettura del codice..." : c.state === "ok" ? "Codice pronto" : "DA CONTROLLARE";
-  r.name.textContent = c.name ? c.name + (c.number && c.number !== c.code ? "  " + c.number : "") + (c.setName ? " · " + c.setName : "") : "";
+  r.name.textContent = c.name ? (c.nameOk ? "✔ " : "") + c.name + (c.number && c.number !== c.code ? "  " + c.number : "") + (c.setName ? " · " + c.setName : "") : "";
   r.lg.value = c.lang; r.lg.disabled = c.sent || c.lang === "AUTO"; r.lg.style.display = c.lang === "AUTO" ? "none" : "";
   r.note.textContent = st + " - " + c.game + (c.lang === "AUTO" ? "" : " " + c.lang) + (c.unsure ? " - fronte/retro incerti: usa ⇄ se sono scambiati" : "") + (c.error ? " - " + c.error : "");
   r.note.className = c.state === "controllare" || c.error || c.unsure ? "warn" : "";
@@ -541,6 +543,38 @@ function stripCrop(bmp, card, rx0, rx1, ry0, ry1, invert){
   return o;
 }
 const CODE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/ ", ALL_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/. ";
+// riquadri (in frazioni della carta: x0, x1, y0, y1), volutamente larghi perché la posizione varia da carta a carta
+const ZONES = {
+  "One Piece": {code: [0.50, 0.97, 0.83, 1.00], name: [0.08, 0.92, 0.74, 0.93]},
+  "Pokemon":   {code: [0.02, 0.60, 0.83, 1.00], name: [0.04, 0.80, 0.02, 0.14]}
+};
+// testo letto nel riquadro del nome (chiaro su scuro e scuro su chiaro)
+async function readName(w, bmp, card, game){
+  const [x0, x1, y0, y1] = ZONES[game].name;
+  const sx = card.x + card.w*x0, sw = card.w*(x1-x0), sy = card.y + card.h*y0, sh = card.h*(y1-y0);
+  let text = "";
+  for(const inv of [false, true]){
+    const cv = document.createElement("canvas"); cv.width = 1400; cv.height = Math.round(1400*sh/sw);
+    const g = cv.getContext("2d"); g.filter = "grayscale(1) contrast(1.6)" + (inv ? " invert(1)" : "");
+    g.drawImage(bmp, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    text += " " + (await w.recognize(cv)).data.text;
+  }
+  return text;
+}
+// il nome del database compare nel testo letto? Una lettera sbagliata è tollerata solo nelle parole di 5+ lettere
+function nameMatches(dbName, text){
+  const norm = s => String(s || "").toUpperCase().normalize("NFD").replace(/[^A-Z0-9 ]+/g, " ");
+  const T = norm(text).replace(/ /g, "");
+  const words = norm(dbName).split(" ").filter(x => x.length >= 3);
+  if(!words.length || !T) return false;
+  const near = word => {
+    if(T.includes(word)) return true;
+    if(word.length < 5) return false;
+    for(let i = 0; i + word.length <= T.length; i++){ let diff = 0; for(let k = 0; k < word.length && diff <= 1; k++) if(T[i+k] !== word[k]) diff++; if(diff <= 1) return true; }
+    return false;
+  };
+  return words.filter(near).length >= Math.ceil(words.length / 2);
+}
 async function readCode(c){
   const w = await getWorker(), bmp = await createImageBitmap(c.fronte), card = locateCard(bmp);
   const found = new Map(), langVotes = {};
@@ -551,15 +585,18 @@ async function readCode(c){
     return f.n >= 2 && f.full;
   };
   // 1) strisce sottili nella zona del codice: One Piece in basso a destra, Pokemon in basso a sinistra
-  const [x0, x1] = c.game === "One Piece" ? [0.50, 0.97] : [0.02, 0.60];
+  const [x0, x1, cy0, cy1] = ZONES[c.game].code;
   await w.setParameters({tessedit_char_whitelist: CODE_CHARS});
   let done = false;
-  for(let y = 0.83; y <= 0.975 && !done; y += 0.015)
+  for(let y = cy0; y + 0.035 <= cy1 + 0.005 && !done; y += 0.015)
     for(const inv of [true, false]){
       if(add(parseCode((await w.recognize(stripCrop(bmp, card, x0, x1, y, y + 0.035, inv))).data.text, c.game, c.set))){ done = true; break; }
     }
-  // 2) se non basta: le fasce larghe del metodo precedente
+  // 2) riquadro del nome: serve a confermare il codice (e a volte contiene anche il codice)
   await w.setParameters({tessedit_char_whitelist: ALL_CHARS});
+  const nameText = await readName(w, bmp, card, c.game);
+  if(!done) done = add(parseCode(nameText, c.game, c.set));
+  // 3) se non basta: le fasce larghe del metodo precedente
   if(!done){
     const side = c.game === "One Piece" ? [0.45, 1] : [0, 0.6];
     for(const p of [[...side,false], [...side,true], [0,1,false], [0,1,true]])
@@ -569,9 +606,9 @@ async function readCode(c){
   if(c.lang === "AUTO" && c.game === "One Piece") lang = await readLangOP(w, bmp, card);
   const list = [...found.values()].sort((a,b) => (b.full - a.full) || (b.n - a.n));
   const best = list[0];
-  if(!best) return {code:"", sure:false, lang};
+  if(!best) return {code:"", sure:false, lang, nameText};
   // sicuro solo se letto due volte uguale e senza un'altra lettura altrettanto frequente
-  return {code: best.code, sure: best.full && best.n >= 2 && !list.some(o => o !== best && o.full && o.n >= best.n), lang,
+  return {code: best.code, sure: best.full && best.n >= 2 && !list.some(o => o !== best && o.full && o.n >= best.n), lang, nameText,
     single: best.full && list.filter(o => o.full).length === 1};       // una sola lettura completa, nessuna alternativa
 }
 function enqueue(c){
@@ -591,7 +628,13 @@ function enqueue(c){
         if(c.edited) return;
         if(!found){ c.state = "controllare"; c.error = c.error || "nome non trovato: controlla il codice"; }
         else if(auto && !r.lang && c.game !== "One Piece"){ c.state = "controllare"; c.error = "lingua non riconosciuta: controllala"; }
-        else if(!r.sure && r.single) c.state = "ok";     // letto una volta sola ma esiste nel database: valido
+        else {
+          // il nome stampato sulla carta coincide con quello del database? (i nomi giapponesi non si possono leggere)
+          c.nameOk = nameMatches(c.name, r.nameText);
+          if(r.sure || c.nameOk) c.state = "ok";
+          else if(r.single && c.lang === "JP") c.state = "ok";
+          else if(r.single){ c.state = "controllare"; c.error = "nome sulla carta non confermato: controlla"; }
+        }
       }
     } catch(e) { if(c.edited) return; c.state = "controllare"; c.error = "lettura non disponibile, controlla la connessione"; }
     if(c.unsure) c.state = "controllare";
@@ -692,7 +735,14 @@ $("url").value = saved.url || ""; $("key").value = saved.key || ""; $("auto").ch
 $("manual").checked = saved.manual !== false;           // modalità con tasto attiva di default
 function keep(){ try { localStorage.setItem("settings", JSON.stringify({game:$("game").value, lang:$("lang").value, url:$("url").value.trim(), key:$("key").value, auto:$("auto").checked, manual:$("manual").checked})); } catch(e) {} }
 $("manual").onchange = () => { keep(); pending = []; waitingBack = false; showShot(); ready(); };
-$("game").onchange = () => { langs(); $("set").value = ""; keep(); };
+// riquadri gialli dentro la cornice: dove deve cadere il codice e dove il nome (larghi, non serve precisione)
+function drawZones(){
+  const z = ZONES[$("game").value];
+  for(const [id, [x0, x1, y0, y1]] of [["zCode", z.code], ["zName", z.name]])
+    Object.assign($(id).style, {left: x0*100 + "%", width: (x1-x0)*100 + "%", top: y0*100 + "%", height: (y1-y0)*100 + "%"});
+}
+drawZones();
+$("game").onchange = () => { langs(); $("set").value = ""; keep(); drawZones(); };
 for(const id of ["lang","url","key","auto"]) $(id).onchange = keep;
 
 // ---------- ZIP senza compressione ----------
