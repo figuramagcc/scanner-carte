@@ -247,11 +247,13 @@ $("shot").onclick = async () => {
   if(busy || !running) return;
   busy = true;
   try {
-    await new Promise(r => setTimeout(r, 400));          // lascia fermare il telefono dopo il tocco
-    const img = sample();
     const side = waitingBack ? "RETRO" : "FRONTE";
-    if(coverage(img, background) <= +$("pres").value){ say("Non vedo la carta nella cornice: sistemala e premi di nuovo SCATTA " + side + "."); return; }
+    say("Metto a fuoco...");
+    await focusForShot();                                 // fuoco sul codice; intanto il telefono smette di muoversi dopo il tocco
+    const img = sample();
+    if(coverage(img, background) <= +$("pres").value){ say("Non vedo la carta nella cornice: sistemala e premi di nuovo SCATTA " + side + "."); await backToContinuous(); return; }
     const blob = await photo();
+    await backToContinuous();
     if(!waitingBack){
       pending = [{blob}]; waitingBack = true; beep(800, 1);
       say("FRONTE acquisito. Gira la carta e premi SCATTA RETRO.");
@@ -296,6 +298,7 @@ async function tick(){
       const present = coverage(img, background) > +$("pres").value;
       stable = prev && diff(img, prev) < STABLE_DIFF ? stable+1 : 0;
       prev = new Uint8ClampedArray(img);
+      autoFocusCard(present, stable >= 2);
       if(!present && stable >= 2){ lastShot = null; lastScore = null; }   // carta tolta: pronto per il lato/carta successivo
       let changed = !lastShot || coverage(img, lastShot) > +$("pres").value;
       let score = null;
@@ -317,6 +320,57 @@ async function tick(){
   setTimeout(tick, TICK);
 }
 
+// ---------- messa a fuoco ----------
+// Chrome/Brave su Android permettono di comandare la messa a fuoco solo su alcuni telefoni: se non si può, si salta.
+let camTrack = null, camCaps = {};
+async function setFocus(c){ try { await camTrack.applyConstraints({advanced: [c]}); return true; } catch(e) { return false; } }
+function focusInfo(){
+  const f = camCaps.focusMode || [];
+  return f.length ? "messa a fuoco comandabile (" + f.join(", ") + (camCaps.pointsOfInterest ? ", su un punto" : "") + ")" : "messa a fuoco automatica del telefono";
+}
+// mette a fuoco su un punto dell'inquadratura (x, y da 0 a 1)
+async function focusAt(x, y){
+  if(!camTrack) return;
+  const f = camCaps.focusMode || [], c = {};
+  if(camCaps.pointsOfInterest) c.pointsOfInterest = [{x, y}];
+  if(f.includes("single-shot")) c.focusMode = "single-shot"; else if(f.includes("continuous")) c.focusMode = "continuous";
+  if(Object.keys(c).length) await setFocus(c);
+}
+// nitidezza della zona del codice nell'anteprima (più è alta, più le scritte sono nette)
+function sharpness(){
+  const z = ZONES[$("game").value].code;
+  const sx = roi.x + roi.w*z[0], sy = roi.y + roi.h*z[2], sw = roi.w*(z[1]-z[0]), sh = roi.h*(z[3]-z[2]);
+  const Wd = 240, Hd = Math.max(8, Math.round(Wd*sh/sw)), c = document.createElement("canvas"); c.width = Wd; c.height = Hd;
+  const g = c.getContext("2d", {willReadFrequently:true}); g.drawImage(video, sx, sy, sw, sh, 0, 0, Wd, Hd);
+  const d = g.getImageData(0, 0, Wd, Hd).data, L = new Float32Array(Wd*Hd);
+  for(let i=0;i<L.length;i++) L[i] = 0.3*d[i*4] + 0.59*d[i*4+1] + 0.11*d[i*4+2];
+  let s = 0, s2 = 0, n = 0;
+  for(let y=1;y<Hd-1;y++) for(let x=1;x<Wd-1;x++){ const i = y*Wd + x, v = 4*L[i] - L[i-1] - L[i+1] - L[i-Wd] - L[i+Wd]; s += v; s2 += v*v; n++; }
+  return n ? s2/n - (s/n)*(s/n) : 0;
+}
+// prima dello scatto: fuoco sulla zona del codice, poi aspetta che l'immagine sia nitida e ferma (al massimo ~1,5 s)
+async function focusForShot(){
+  const z = ZONES[$("game").value].code;
+  await focusAt((roi.x + roi.w*(z[0]+z[1])/2) / video.videoWidth, (roi.y + roi.h*(z[2]+z[3])/2) / video.videoHeight);
+  let best = 0;
+  for(let k=0;k<10;k++){
+    await new Promise(r => setTimeout(r, 150));
+    const s = sharpness(); if(s > best) best = s;
+    if(k >= 3 && s >= best*0.9) break;
+  }
+}
+async function backToContinuous(){ if((camCaps.focusMode || []).includes("continuous")) await setFocus({focusMode: "continuous"}); }
+// appena una carta appoggiata resta ferma, fuoco automatico sulla zona del codice (una volta per carta)
+let focusedCard = false;
+async function autoFocusCard(present, still){
+  if(!present){ focusedCard = false; return; }
+  if(focusedCard || !still || !camTrack) return;
+  focusedCard = true;
+  const z = ZONES[$("game").value].code;
+  await focusAt((roi.x + roi.w*(z[0]+z[1])/2) / video.videoWidth, (roi.y + roi.h*(z[2]+z[3])/2) / video.videoHeight);
+  setTimeout(backToContinuous, 1200);
+}
+
 // ---------- comandi ----------
 $("start").onclick = async () => {
   try {
@@ -325,9 +379,12 @@ $("start").onclick = async () => {
       video:{facingMode:"environment", width:{ideal:3840}, height:{ideal:2160}}});
     video.srcObject = stream; await video.play();
     $("wrap").style.display = "block"; layout();
+    camTrack = stream.getVideoTracks()[0];
+    try { camCaps = camTrack.getCapabilities ? camTrack.getCapabilities() : {}; } catch(e) { camCaps = {}; }
+    await backToContinuous();
     try { await navigator.wakeLock.request("screen"); } catch(e) {}
     $("start").disabled = true; $("bg").disabled = false;
-    say("Lascia il tappetino vuoto e premi il pulsante 2.");
+    say("Fotocamera " + video.videoWidth + "×" + video.videoHeight + ", " + focusInfo() + ". Lascia il tappetino vuoto e premi il pulsante 2.");
   } catch(e) { say("Fotocamera non disponibile (" + e.name + "). Apri la pagina in Chrome da un indirizzo https e consenti l'accesso."); }
 };
 function layout(){
