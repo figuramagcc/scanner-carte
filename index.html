@@ -451,7 +451,7 @@ async function sendAll(){
         game:c.game, lang:c.lang, code:c.code, name:c.name||"", set:c.setName||"", number:c.number||"", rarity:c.rarity||"", base, fronte: await toB64(c.fronte), retro: await toB64(c.retro)})});
       const j = await r.json();
       if(!j.ok) throw new Error(j.error || "errore dello script");
-      c.sent = true; c.error = ""; save(c); done++;
+      c.sent = true; c.error = ""; c.urlFronte = j.fronte || ""; c.urlRetro = j.retro || ""; save(c); done++;
     } catch(e) { c.error = "invio fallito: " + e.message; save(c); break; }
   }
   sending = false;
@@ -501,14 +501,14 @@ const pad = n => String(n).padStart(2,"0");
 function day(t){ const d = new Date(t); return "" + d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()); }
 $("zip").onclick = async () => {
   say("Preparo l'archivio...");
-  const files = [], lines = ["numero;gioco;lingua;codice;nome;set;numero_carta;rarita;stato;file_fronte;file_retro"];
+  const files = [], lines = ["numero;gioco;lingua;codice;nome;set;numero_carta;rarita;stato;file_fronte;file_retro;link_fronte;link_retro"];
   for(let i=0;i<cards.length;i++){
     const c = cards[i], code = c.code.trim().toUpperCase();
     const safe = code.replace(/[^A-Z0-9-]+/g,"-") || "SENZA-CODICE";
     const base = safe + "_" + day(c.id) + "_" + String(i+1).padStart(3,"0");
     for(const s of ["fronte","retro"]) files.push({name: base+"_"+s+".jpg", data: new Uint8Array(await c[s].arrayBuffer())});
     const q = v => '"' + (/^[=+\-@]/.test(v) ? "'" : "") + v.replace(/"/g,'""') + '"';
-    lines.push([i+1, c.game||"", c.lang||"", q(code), q(c.name||""), q(c.setName||""), q(c.number||""), q(c.rarity||""), c.state === "ok" ? "pronto" : "da controllare", base+"_fronte.jpg", base+"_retro.jpg"].join(";"));
+    lines.push([i+1, c.game||"", c.lang||"", q(code), q(c.name||""), q(c.setName||""), q(c.number||""), q(c.rarity||""), c.state === "ok" ? "pronto" : "da controllare", base+"_fronte.jpg", base+"_retro.jpg", c.urlFronte||"", c.urlRetro||""].join(";"));
   }
   files.push({name:"elenco-carte-" + day(Date.now()) + ".csv", data: new TextEncoder().encode("﻿" + lines.join("\r\n"))});
   const a = document.createElement("a"); a.href = URL.createObjectURL(makeZip(files));
