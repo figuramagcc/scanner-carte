@@ -29,6 +29,7 @@ select,.f input{width:100%;font-size:15px;padding:10px;border-radius:6px;border:
 .card small.warn{color:#ffb020}
 .card .mid{flex:1;min-width:0}
 .card .mid input{width:100%}
+.card .nm{display:block;font-size:14px;margin-top:4px;color:#fff}
 details{margin-top:12px;background:#1c1f26;border-radius:8px;padding:10px}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
@@ -277,6 +278,7 @@ function update(c){
   if(document.activeElement !== r.inp) r.inp.value = c.code;
   r.inp.disabled = c.sent;
   const st = c.sent ? "Inviata a Drive" : c.state === "lettura" ? "Lettura del codice..." : c.state === "ok" ? "Codice pronto" : "DA CONTROLLARE";
+  r.name.textContent = c.name ? c.name + (c.number && c.number !== c.code ? "  " + c.number : "") + (c.setName ? " · " + c.setName : "") : "";
   r.note.textContent = st + " - " + c.game + " " + c.lang + (c.error ? " - " + c.error : "");
   r.note.className = c.state === "controllare" || c.error ? "warn" : "";
   r.ok.style.display = c.state === "controllare" ? "" : "none";
@@ -289,17 +291,24 @@ function addRow(c){
   for(const s of ["fronte","retro"]){ const im = document.createElement("img"); im.src = URL.createObjectURL(c[s]); urls.push(im.src); im.alt = s; row.append(im); }
   const mid = document.createElement("div"); mid.className = "mid";
   const inp = document.createElement("input"); inp.placeholder = "Codice";
-  const note = document.createElement("small"); mid.append(inp, note);
-  inp.oninput = () => { c.code = inp.value; c.state = "controllare"; c.edited = true; save(c); };
+  const name = document.createElement("b"); name.className = "nm";
+  const note = document.createElement("small"); mid.append(inp, name, note);
+  inp.oninput = () => { c.code = inp.value; c.state = "controllare"; c.edited = true; c.name = ""; save(c); };
   const ok = document.createElement("button"); ok.textContent = "OK";
-  ok.onclick = () => { if(!c.code.trim()){ say("Scrivi il codice prima di confermare."); return; } c.code = c.code.trim().toUpperCase(); c.state = "ok"; c.edited = true; c.error = ""; save(c); autoSend(); };
+  ok.onclick = async () => {
+    if(!c.code.trim()){ say("Scrivi il codice prima di confermare."); return; }
+    c.code = c.code.trim().toUpperCase(); c.edited = true; c.error = "cerco il nome..."; save(c);
+    const found = await identify(c).catch(() => false);
+    if(!found) c.error = c.error || "nome non trovato, invio solo il codice";
+    c.state = "ok"; save(c); autoSend();
+  };
   const del = document.createElement("button"); del.textContent = "X";
   del.onclick = () => {
     if(del.dataset.sure !== "1"){ arm(del); return; }
     cards.splice(cards.indexOf(c),1); store("delete", c.id); urls.forEach(URL.revokeObjectURL); rows.delete(c.id); row.remove(); counts();
   };
   row.append(mid, ok, del); $("list").prepend(row);
-  rows.set(c.id, {inp, note, ok}); update(c);
+  rows.set(c.id, {inp, name, note, ok}); update(c);
 }
 function render(){ rows.clear(); $("list").textContent = ""; cards.forEach(addRow); counts(); }
 
@@ -364,9 +373,66 @@ function enqueue(c){
       const r = await readCode(c);
       if(c.edited) return;
       c.code = r.code; c.state = r.sure ? "ok" : "controllare";
+      if(c.code){
+        const found = await identify(c);
+        if(c.edited) return;
+        if(!found){ c.state = "controllare"; c.error = c.error || "nome non trovato: controlla il codice"; }
+      }
     } catch(e) { if(c.edited) return; c.state = "controllare"; c.error = "lettura non disponibile, controlla la connessione"; }
     save(c); autoSend();
   });
+}
+
+// ---------- nome della carta dal codice (database pubblici) ----------
+// One Piece: optcgapi.com   Pokemon: api.tcgdex.net (nomi anche in italiano e giapponese)
+const TCGDEX = "https://api.tcgdex.net/v2/";
+const cache = new Map();
+async function getJSON(u){
+  if(!cache.has(u)) cache.set(u, fetch(u).then(r => r.ok ? r.json() : null).catch(() => null));
+  const v = await cache.get(u);
+  if(v === null) cache.delete(u);
+  return v;
+}
+async function identify(c){
+  c.name = ""; c.setName = ""; c.number = ""; c.rarity = ""; c.error = "";
+  const code = c.code.trim().toUpperCase();
+  if(!code) return false;
+  if(c.game === "One Piece"){
+    const kind = code.startsWith("P-") ? "promos" : code.startsWith("ST") ? "decks" : "sets";
+    const list = await getJSON("https://optcgapi.com/api/" + kind + "/card/" + encodeURIComponent(code) + "/");
+    if(!Array.isArray(list) || !list.length) return false;
+    const base = list.find(x => !/\(/.test(x.card_name || "")) || list[0];
+    c.name = String(base.card_name || "").replace(/\s*-\s*[A-Z0-9]+-\d+\s*$/, "").replace(/\s*\([^)]*\)\s*$/, "").trim();
+    c.setName = base.set_name || ""; c.number = code; c.rarity = base.rarity || "";
+    return !!c.name;
+  }
+  const m = code.match(/^(?:(\S+)\s+)?(\d+)\/(\d+)$/);
+  if(!m) return false;
+  const setCode = m[1], num = m[2], total = m[3];
+  const lang = {IT:"it", JP:"ja", KR:"ko", CN:"zh-cn"}[c.lang] || "en";
+  c.number = num + "/" + total;
+  let ids = [];
+  if(setCode && lang !== "it" && lang !== "en") ids = [setCode];          // sigle asiatiche (SV2a, SV8...) = id del set
+  else if(setCode){ const s = await getJSON(TCGDEX + "en/sets?abbreviation.official=" + encodeURIComponent(setCode)); if(Array.isArray(s)) ids = s.map(x => x.id); }
+  else { const s = await getJSON(TCGDEX + lang + "/sets?cardCount.official=" + Number(total)); if(Array.isArray(s)) ids = s.map(x => x.id); }
+  let found = [];
+  for(const id of ids.slice(0, 6)){
+    let card = null, inLang = false;
+    for(const l of [lang, "en"]){
+      for(const n of [num, String(Number(num))]){
+        card = await getJSON(TCGDEX + l + "/sets/" + encodeURIComponent(id) + "/" + n);
+        if(card && card.name) break;
+      }
+      if(card && card.name){ inLang = l === lang; break; }
+    }
+    if(card && card.name) found.push({...card, inLang});
+  }
+  // se più set hanno quel numero, vale quello che esiste nella lingua della carta
+  if(found.length > 1 && found.filter(f => f.inLang).length === 1) found = found.filter(f => f.inLang);
+  if(found.length > 1){ c.error = "più set possibili: scrivi la sigla del set"; return false; }
+  if(!found.length) return false;
+  c.name = found[0].name; c.setName = (found[0].set && found[0].set.name) || ""; c.rarity = found[0].rarity || "";
+  return true;
 }
 
 // ---------- invio a Google Drive ----------
@@ -382,7 +448,7 @@ async function sendAll(){
     try {
       const base = (c.code.replace(/[^A-Za-z0-9-]+/g,"-") || "SENZA-CODICE") + "_" + c.lang + "_" + day(c.id) + "_" + (c.id % 1000000);
       const r = await fetch(url, {method:"POST", body: JSON.stringify({key, id:String(c.id), date:new Date(c.id).toISOString(),
-        game:c.game, lang:c.lang, code:c.code, base, fronte: await toB64(c.fronte), retro: await toB64(c.retro)})});
+        game:c.game, lang:c.lang, code:c.code, name:c.name||"", set:c.setName||"", number:c.number||"", rarity:c.rarity||"", base, fronte: await toB64(c.fronte), retro: await toB64(c.retro)})});
       const j = await r.json();
       if(!j.ok) throw new Error(j.error || "errore dello script");
       c.sent = true; c.error = ""; save(c); done++;
@@ -435,14 +501,14 @@ const pad = n => String(n).padStart(2,"0");
 function day(t){ const d = new Date(t); return "" + d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()); }
 $("zip").onclick = async () => {
   say("Preparo l'archivio...");
-  const files = [], lines = ["numero;gioco;lingua;codice;stato;file_fronte;file_retro"];
+  const files = [], lines = ["numero;gioco;lingua;codice;nome;set;numero_carta;rarita;stato;file_fronte;file_retro"];
   for(let i=0;i<cards.length;i++){
     const c = cards[i], code = c.code.trim().toUpperCase();
     const safe = code.replace(/[^A-Z0-9-]+/g,"-") || "SENZA-CODICE";
     const base = safe + "_" + day(c.id) + "_" + String(i+1).padStart(3,"0");
     for(const s of ["fronte","retro"]) files.push({name: base+"_"+s+".jpg", data: new Uint8Array(await c[s].arrayBuffer())});
     const q = v => '"' + (/^[=+\-@]/.test(v) ? "'" : "") + v.replace(/"/g,'""') + '"';
-    lines.push([i+1, c.game||"", c.lang||"", q(code), c.state === "ok" ? "pronto" : "da controllare", base+"_fronte.jpg", base+"_retro.jpg"].join(";"));
+    lines.push([i+1, c.game||"", c.lang||"", q(code), q(c.name||""), q(c.setName||""), q(c.number||""), q(c.rarity||""), c.state === "ok" ? "pronto" : "da controllare", base+"_fronte.jpg", base+"_retro.jpg"].join(";"));
   }
   files.push({name:"elenco-carte-" + day(Date.now()) + ".csv", data: new TextEncoder().encode("﻿" + lines.join("\r\n"))});
   const a = document.createElement("a"); a.href = URL.createObjectURL(makeZip(files));
