@@ -48,6 +48,28 @@ function testo_(v) {
   return /^[=+\-@]/.test(s) ? "'" + s : s;
 }
 
+// Link diretto all'immagine, apribile da chiunque abbia il link (serve per importare il CSV in negozio)
+function link_(file) {
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  return 'https://drive.google.com/uc?export=view&id=' + file.getId();
+}
+
+// Da eseguire una volta: converte in link diretti le foto delle righe già presenti nel foglio
+function aggiornaLink() {
+  const a = archivio_();
+  const last = a.sheet.getLastRow();
+  if (last < 2) return;
+  const r = a.sheet.getRange(2, 6, last - 1, 2);
+  const v = r.getDisplayValues().map(function (riga) {
+    return riga.map(function (u) {
+      const m = String(u).match(/\/d\/([A-Za-z0-9_-]+)/) || String(u).match(/[?&]id=([A-Za-z0-9_-]+)/);
+      return m ? link_(DriveApp.getFileById(m[1])) : u;
+    });
+  });
+  r.setValues(v);
+  Logger.log('Righe aggiornate: ' + v.length);
+}
+
 function doPost(e) {
   const lock = LockService.getScriptLock();
   try {
@@ -63,16 +85,21 @@ function doPost(e) {
     const id = testo_(d.id);
     const last = a.sheet.getLastRow();
     const ids = last > 1 ? a.sheet.getRange(2, 1, last - 1, 1).getDisplayValues().map(function (r) { return r[0]; }) : [];
-    if (ids.indexOf(id) !== -1) return risposta_({ ok: true });
+    const gia = ids.indexOf(id);
+    if (gia !== -1) {   // già ricevuta: restituisce i link esistenti
+      const l = a.sheet.getRange(gia + 2, 6, 1, 2).getDisplayValues()[0];
+      return risposta_({ ok: true, fronte: l[0], retro: l[1] });
+    }
     const base = String(d.base || id).replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 80);
     const salva = function (b64, lato) {
       const blob = Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', base + '_' + lato + '.jpg');
-      return a.folder.createFile(blob).getUrl();
+      return link_(a.folder.createFile(blob));
     };
+    const fronte = salva(d.fronte, 'fronte'), retro = salva(d.retro, 'retro');
     a.sheet.appendRow([id, testo_(d.date), testo_(d.game), testo_(d.lang), testo_(d.code),
-      salva(d.fronte, 'fronte'), salva(d.retro, 'retro'), '',
+      fronte, retro, '',
       testo_(d.name), testo_(d.set), testo_(d.number), testo_(d.rarity)]);
-    return risposta_({ ok: true });
+    return risposta_({ ok: true, fronte: fronte, retro: retro });
   } catch (err) {
     return risposta_({ ok: false, error: String(err) });
   } finally {
