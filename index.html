@@ -195,6 +195,10 @@ function cardBox(src, sw, sh){
   if(x1 - x0 < w*0.2 || y1 - y0 < h*0.2) return null;
   const sx = A.w / w, sy = A.h / h;
   let bx = A.x + x0*sx, by = A.y + y0*sy, bw = (x1 - x0 + 1)*sx, bh = (y1 - y0 + 1)*sy;
+  // proporzioni impossibili per una carta (anche storta), o rettangolo che riempie tutta la zona:
+  // di solito è il tappetino che ha cambiato luce, meglio il ritaglio sulla guida
+  const raw = Math.max(bw, bh) / Math.min(bw, bh);
+  if(raw > 1.397*1.25 || raw < 1.397/1.25 || (y1 - y0) > h*0.95 || (x1 - x0) > w*0.95) return null;
   // se un lato è più corto della proporzione 63x88 (bordo dello stesso colore del tappetino), lo allarga
   const portrait = bh >= bw, need = portrait ? bh*63/88 : bh*88/63;
   if(portrait && bw < need){ bx -= (need - bw)/2; bw = need; }
@@ -487,20 +491,38 @@ function band(bmp, x0, x1, invert){
   g.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
   return c;
 }
-// trova la carta dentro la foto: il colore del bordo della foto è il tappetino, la carta è ciò che se ne discosta
+// trova la carta dentro la foto. Prova più criteri (diverso dal bordo della foto, chiaro, scuro, colorato)
+// e tiene il rettangolo con le proporzioni di una carta (88x63): regge anche tappetini con texture o luce non uniforme
 function locateCard(bmp){
-  const S = 300, h = Math.round(S*bmp.height/bmp.width), c = document.createElement("canvas"); c.width = S; c.height = h;
-  const g = c.getContext("2d", {willReadFrequently:true}); g.drawImage(bmp, 0, 0, S, h);
-  const d = g.getImageData(0, 0, S, h).data, px = (x,y) => { const i = (y*S + x)*4; return [d[i], d[i+1], d[i+2]]; };
-  const border = []; for(let x=0;x<S;x+=3) border.push(px(x,1), px(x,h-2)); for(let y=0;y<h;y+=3) border.push(px(1,y), px(S-2,y));
-  const med = [0,1,2].map(k => border.map(p => p[k]).sort((a,b) => a-b)[border.length >> 1]);
-  const rows = new Uint32Array(h), cols = new Uint32Array(S);
-  for(let y=0;y<h;y++) for(let x=0;x<S;x++){ const p = px(x,y); if(Math.abs(p[0]-med[0]) + Math.abs(p[1]-med[1]) + Math.abs(p[2]-med[2]) > 70){ rows[y]++; cols[x]++; } }
-  const edge = arr => { const t = Math.max(...arr)*0.35; let s = -1, e = -1; arr.forEach((v,i) => { if(v > t){ if(s < 0) s = i; e = i; } }); return [s, e]; };
-  const [y0, y1] = edge(rows), [x0, x1] = edge(cols);
-  if(x0 < 0 || x1 - x0 < S*0.3 || y1 - y0 < h*0.3) return {x:0, y:0, w:bmp.width, h:bmp.height};   // non trovata: tutta la foto
+  const S = 300, h = Math.round(S*bmp.height/bmp.width), cv = document.createElement("canvas"); cv.width = S; cv.height = h;
+  const g = cv.getContext("2d", {willReadFrequently:true}); g.drawImage(bmp, 0, 0, S, h);
+  const d = g.getImageData(0, 0, S, h).data, N = S*h, lum = new Float32Array(N), sat = new Float32Array(N);
+  for(let i=0;i<N;i++){ const r = d[i*4], gg = d[i*4+1], b = d[i*4+2]; lum[i] = 0.3*r + 0.59*gg + 0.11*b; sat[i] = Math.max(r,gg,b) - Math.min(r,gg,b); }
+  const otsu = arr => { const hist = new Array(256).fill(0); for(const v of arr) hist[Math.max(0, Math.min(255, v|0))]++; let sum = 0; for(let i=0;i<256;i++) sum += i*hist[i];
+    let sB = 0, wB = 0, best = 0, t = 128; for(let i=0;i<256;i++){ wB += hist[i]; if(!wB) continue; const wF = N - wB; if(!wF) break; sB += i*hist[i]; const mB = sB/wB, mF = (sum - sB)/wF, v = wB*wF*(mB - mF)*(mB - mF); if(v > best){ best = v; t = i; } } return t; };
+  const border = []; for(let x=0;x<S;x+=3) border.push(S + x, (h-2)*S + x); for(let y=0;y<h;y+=3) border.push(y*S + 1, y*S + S - 2);
+  const med = [0,1,2].map(k => border.map(i => d[i*4+k]).sort((a,b) => a-b)[border.length >> 1]);
+  const tl = otsu(lum), ts = otsu(sat);
+  const tests = [
+    i => Math.abs(d[i*4]-med[0]) + Math.abs(d[i*4+1]-med[1]) + Math.abs(d[i*4+2]-med[2]) > 70,
+    i => lum[i] > tl, i => lum[i] <= tl, i => sat[i] > Math.max(40, ts)
+  ];
+  // tratto continuo più lungo sopra il 35% del massimo (ignora le zone di tappetino separate dalla carta)
+  const run = arr => { const t = Math.max(...arr)*0.35; let bs = -1, be = -1, s = -1;
+    for(let i=0;i<=arr.length;i++){ if(i < arr.length && arr[i] > t){ if(s < 0) s = i; } else if(s >= 0){ if(i - 1 - s > be - bs){ bs = s; be = i - 1; } s = -1; } } return [bs, be]; };
+  let best = null;
+  for(const test of tests){
+    const rows = new Uint32Array(h), cols = new Uint32Array(S);
+    for(let y=0;y<h;y++) for(let x=0;x<S;x++) if(test(y*S + x)){ rows[y]++; cols[x]++; }
+    const [y0, y1] = run(rows), [x0, x1] = run(cols);
+    if(x0 < 0 || y0 < 0) continue;
+    const w = x1 - x0 + 1, hh = y1 - y0 + 1, area = w*hh/N, err = Math.abs(Math.log((hh/w)/(88/63)));
+    if(area < 0.08 || area > 0.97) continue;
+    if(!best || err < best.err) best = {x0, y0, w, hh, err};
+  }
+  if(!best || best.err > 0.15) return {x:0, y:0, w:bmp.width, h:bmp.height};     // non trovata: tutta la foto
   const k = bmp.width / S;
-  return {x: x0*k, y: y0*k, w: (x1 - x0 + 1)*k, h: (y1 - y0 + 1)*k};
+  return {x: best.x0*k, y: best.y0*k, w: best.w*k, h: best.hh*k};
 }
 // striscia sottile della carta, ingrandita e in bianco/nero (soglia di Otsu), con bordo bianco per Tesseract
 function stripCrop(bmp, card, rx0, rx1, ry0, ry1, invert){
