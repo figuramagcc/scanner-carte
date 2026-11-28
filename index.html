@@ -63,7 +63,8 @@ details{margin-top:12px;background:#1c1f26;border-radius:8px;padding:10px}
 const $ = id => document.getElementById(id);
 const video = $("video"), guide = $("guide");
 const W = 42, H = 59;                       // griglia di analisi, proporzione carta 63x88
-const STABLE_FRAMES = 5, STABLE_DIFF = 5, TICK = 150;
+const STABLE_FRAMES = 5, TICK = 150;
+let STABLE_DIFF = 5;                        // quanto può cambiare l'immagine ferma: misurato col tappetino
 const small = document.createElement("canvas"); small.width = W; small.height = H;
 const sctx = small.getContext("2d", {willReadFrequently:true});
 let roi, background = null, backs = [], running = false, prev = null, stable = 0;
@@ -100,10 +101,24 @@ function diff(a,b){
   for(let i=0;i<a.length;i+=4) s += Math.abs(a[i]-b[i]) + Math.abs(a[i+1]-b[i+1]) + Math.abs(a[i+2]-b[i+2]);
   return s / (W*H*3);
 }
+// differenza minima perché un punto conti come "carta": misurata sul tappetino vuoto (pulsante 2),
+// così su un tappetino scuro anche una carta scura (retro One Piece) si distingue
+let PIX = 60;
+function calibrate(frames){
+  const n = frames.length, mean = new Uint8ClampedArray(frames[0].length), d = [];
+  for(let i=0;i<mean.length;i++){ let s = 0; for(const f of frames) s += f[i]; mean[i] = Math.round(s / n); }
+  for(const f of frames) for(let i=0;i<f.length;i+=4) d.push(Math.abs(f[i]-mean[i]) + Math.abs(f[i+1]-mean[i+1]) + Math.abs(f[i+2]-mean[i+2]));
+  d.sort((x,y) => x - y);
+  PIX = Math.max(20, Math.min(60, d[Math.floor(d.length*0.995)] + 8));
+  // tremolio tra due fotogrammi consecutivi a immagine ferma (più alto al buio o su fondo scuro)
+  let fd = 0; for(let k=1;k<n;k++) fd = Math.max(fd, diff(frames[k], frames[k-1]));
+  STABLE_DIFF = Math.max(5, Math.min(20, fd * 1.5 + 1));
+  return mean;
+}
 // percentuale della cornice diversa dal riferimento: non dipende dai colori della carta
 function coverage(a,b){
   let k = 0;
-  for(let i=0;i<a.length;i+=4) if(Math.abs(a[i]-b[i]) + Math.abs(a[i+1]-b[i+1]) + Math.abs(a[i+2]-b[i+2]) > 60) k++;
+  for(let i=0;i<a.length;i+=4) if(Math.abs(a[i]-b[i]) + Math.abs(a[i+1]-b[i+1]) + Math.abs(a[i+2]-b[i+2]) > PIX) k++;
   return k * 100 / (W*H);
 }
 // correlazione normalizzata con piccoli spostamenti, dritta e capovolta.
@@ -114,7 +129,7 @@ function correlation(img, tpl, dx, dy, flip){
   for(let y=4;y<H-4;y++) for(let x=4;x<W-4;x++){
     const i = ((y+dy)*W + (x+dx))*4;
     const j = (flip ? (H-1-y)*W + (W-1-x) : y*W + x)*4;
-    if(background && Math.abs(tpl[j]-background[j]) + Math.abs(tpl[j+1]-background[j+1]) + Math.abs(tpl[j+2]-background[j+2]) < 45) continue;
+    if(background && Math.abs(tpl[j]-background[j]) + Math.abs(tpl[j+1]-background[j+1]) + Math.abs(tpl[j+2]-background[j+2]) < PIX*0.75) continue;
     n++;
     for(let c=0;c<3;c++){
       const a = img[i+c], b = tpl[j+c];
@@ -164,7 +179,7 @@ function cardBox(src, sw, sh){
   const rows = new Uint32Array(h), cols = new Uint32Array(w);
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){
     const i = (y*w + x)*4;
-    if(Math.abs(a[i]-b[i]) + Math.abs(a[i+1]-b[i+1]) + Math.abs(a[i+2]-b[i+2]) > 60){ rows[y]++; cols[x]++; }
+    if(Math.abs(a[i]-b[i]) + Math.abs(a[i+1]-b[i+1]) + Math.abs(a[i+2]-b[i+2]) > PIX){ rows[y]++; cols[x]++; }
   }
   // parte dalla riga/colonna più piena e si allarga finché c'è carta (soglia bassa per gli angoli
   // di una carta storta; tollera 3 righe vuote, ignora il rumore lontano dalla carta)
@@ -290,10 +305,13 @@ video.addEventListener("resize", () => {
 function ready(){ $("run").disabled = !(background && backs.length); }
 function stop(){ running = false; $("run").textContent = "4. Avvia scansione"; }
 
-$("bg").onclick = () => {
-  background = new Uint8ClampedArray(sample()); bgHi = grab(video, area(video.videoWidth, video.videoHeight));
-  $("back").disabled = false; ready();
-  say(backs.length ? "Tappetino registrato. Puoi avviare la scansione." : "Ora appoggia il retro di una carta nella cornice e premi il pulsante 3.");
+$("bg").onclick = async () => {
+  $("bg").disabled = true; say("Misuro il tappetino, non muovere niente...");
+  const frames = [];
+  for(let k=0;k<6;k++){ frames.push(new Uint8ClampedArray(sample())); await new Promise(r => setTimeout(r, 120)); }
+  background = calibrate(frames); bgHi = grab(video, area(video.videoWidth, video.videoHeight));
+  $("bg").disabled = false; $("back").disabled = false; ready();
+  say((backs.length ? "Tappetino registrato. Puoi avviare la scansione." : "Ora appoggia il retro di una carta nella cornice e premi il pulsante 3.") + " (soglie " + PIX + "/" + STABLE_DIFF.toFixed(1) + ")");
 };
 $("back").onclick = () => {
   const img = sample();
