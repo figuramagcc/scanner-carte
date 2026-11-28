@@ -139,12 +139,65 @@ function backScore(img){
 }
 
 // ---------- scatto ----------
+// ---------- ritaglio sui bordi della carta ----------
+const MARGIN_MM = 3;                         // millimetri lasciati attorno alla carta (88 mm = lato lungo)
+const DW = 240;                              // risoluzione usata per trovare i bordi
+let bgHi = null;
+// zona di ricerca: la guida allargata del 15%, dentro l'inquadratura
+function area(sw, sh){
+  const e = 0.15, x = Math.max(0, roi.x - roi.w*e), y = Math.max(0, roi.y - roi.h*e);
+  return {x, y, w: Math.min(sw - x, roi.w*(1+2*e)), h: Math.min(sh - y, roi.h*(1+2*e))};
+}
+function grab(src, A){
+  const c = document.createElement("canvas"); c.width = DW; c.height = Math.round(DW*A.h/A.w);
+  const g = c.getContext("2d", {willReadFrequently:true});
+  g.drawImage(src, A.x, A.y, A.w, A.h, 0, 0, c.width, c.height);
+  return g.getImageData(0, 0, c.width, c.height);
+}
+// rettangolo della carta in pixel della fotocamera, o null se non lo trova con sicurezza
+function cardBox(src, sw, sh){
+  if(!bgHi) return null;
+  const A = area(sw, sh), cur = grab(src, A);
+  if(cur.width !== bgHi.width || cur.height !== bgHi.height) return null;
+  const w = cur.width, h = cur.height, a = cur.data, b = bgHi.data;
+  const rows = new Uint32Array(h), cols = new Uint32Array(w);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    const i = (y*w + x)*4;
+    if(Math.abs(a[i]-b[i]) + Math.abs(a[i+1]-b[i+1]) + Math.abs(a[i+2]-b[i+2]) > 60){ rows[y]++; cols[x]++; }
+  }
+  // parte dalla riga/colonna più piena e si allarga finché c'è carta (soglia bassa per gli angoli
+  // di una carta storta; tollera 3 righe vuote, ignora il rumore lontano dalla carta)
+  const edge = (arr) => {
+    const max = Math.max(...arr), t = Math.max(2, max * 0.04), p = arr.indexOf(max);
+    let s = p, e = p;
+    for(let i = p, gap = 0; i >= 0 && gap <= 3; i--){ if(arr[i] > t){ s = i; gap = 0; } else gap++; }
+    for(let i = p, gap = 0; i < arr.length && gap <= 3; i++){ if(arr[i] > t){ e = i; gap = 0; } else gap++; }
+    return [s, e];
+  };
+  const [y0, y1] = edge(rows), [x0, x1] = edge(cols);
+  if(x1 - x0 < w*0.2 || y1 - y0 < h*0.2) return null;
+  const sx = A.w / w, sy = A.h / h;
+  let bx = A.x + x0*sx, by = A.y + y0*sy, bw = (x1 - x0 + 1)*sx, bh = (y1 - y0 + 1)*sy;
+  // se un lato è più corto della proporzione 63x88 (bordo dello stesso colore del tappetino), lo allarga
+  const portrait = bh >= bw, need = portrait ? bh*63/88 : bh*88/63;
+  if(portrait && bw < need){ bx -= (need - bw)/2; bw = need; }
+  if(!portrait && bh < bw*63/88){ const n = bw*63/88; by -= (n - bh)/2; bh = n; }
+  return {x: bx, y: by, w: bw, h: bh};
+}
+function cropRect(src, sw, sh){
+  const box = cardBox(src, sw, sh);
+  if(!box){                                  // non trovata: ritaglio sulla guida come prima
+    const m = 0.04, x = Math.max(0, roi.x - roi.w*m), y = Math.max(0, roi.y - roi.h*m);
+    return {x, y, w: Math.min(sw - x, roi.w*(1+2*m)), h: Math.min(sh - y, roi.h*(1+2*m)), found: false};
+  }
+  const m = Math.max(box.w, box.h) * MARGIN_MM / 88;
+  const x = Math.max(0, box.x - m), y = Math.max(0, box.y - m);
+  return {x, y, w: Math.min(sw - x, box.w + 2*m), h: Math.min(sh - y, box.h + 2*m), found: true};
+}
 function photo(){
-  const m = 0.04;                            // margine attorno alla guida
-  const x = Math.max(0, roi.x - roi.w*m), y = Math.max(0, roi.y - roi.h*m);
-  const w = Math.min(video.videoWidth - x, roi.w*(1+2*m)), h = Math.min(video.videoHeight - y, roi.h*(1+2*m));
-  const c = document.createElement("canvas"); c.width = Math.round(w); c.height = Math.round(h);
-  c.getContext("2d").drawImage(video, x, y, w, h, 0, 0, c.width, c.height);
+  const r = cropRect(video, video.videoWidth, video.videoHeight);
+  const c = document.createElement("canvas"); c.width = Math.round(r.w); c.height = Math.round(r.h);
+  c.getContext("2d").drawImage(video, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
   return new Promise((res,rej) => c.toBlob(b => b ? res(b) : rej(new Error("foto non riuscita")), "image/jpeg", 0.92));
 }
 function beep(freq, times){
@@ -237,7 +290,8 @@ function ready(){ $("run").disabled = !(background && backs.length); }
 function stop(){ running = false; $("run").textContent = "4. Avvia scansione"; }
 
 $("bg").onclick = () => {
-  background = new Uint8ClampedArray(sample()); $("back").disabled = false; ready();
+  background = new Uint8ClampedArray(sample()); bgHi = grab(video, area(video.videoWidth, video.videoHeight));
+  $("back").disabled = false; ready();
   say(backs.length ? "Tappetino registrato. Puoi avviare la scansione." : "Ora appoggia il retro di una carta nella cornice e premi il pulsante 3.");
 };
 $("back").onclick = () => {
