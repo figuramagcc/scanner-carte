@@ -44,7 +44,7 @@ details{margin-top:12px;background:#1c1f26;border-radius:8px;padding:10px}
 <button id="back" disabled>3. Registra un campione di retro (uno per gioco)</button>
 <button id="run" class="main" disabled>4. Avvia scansione</button>
 <div class="row"><button id="discard">Scarta carta in corso</button><button id="clearBacks">Cancella campioni retro</button></div>
-<label>Sensibilità rilevamento carta (più basso = più sensibile): <span id="vp"></span><input id="pres" type="range" min="6" max="50" value="18"></label>
+<label>Sensibilità rilevamento carta, % di cornice coperta (più basso = più sensibile): <span id="vp"></span><input id="pres" type="range" min="5" max="60" value="25"></label>
 <label>Soglia riconoscimento retro: <span id="vs"></span><input id="sim" type="range" min="30" max="90" value="60"></label>
 <h1 style="margin-top:16px">Carte acquisite: <span id="count">0</span></h1>
 <div id="list"></div>
@@ -65,7 +65,7 @@ const STABLE_FRAMES = 5, STABLE_DIFF = 5, TICK = 150;
 const small = document.createElement("canvas"); small.width = W; small.height = H;
 const sctx = small.getContext("2d", {willReadFrequently:true});
 let roi, background = null, backs = [], running = false, prev = null, stable = 0;
-let lastShot = null, pending = {}, cards = [], busy = false, audio = null, db = null;
+let lastShot = null, lastSide = null, orient = null, pending = {}, cards = [], busy = false, audio = null, db = null;
 
 try { backs = JSON.parse(localStorage.getItem("backs") || "[]").map(a => Uint8ClampedArray.from(a)); } catch(e) {}
 
@@ -98,24 +98,41 @@ function diff(a,b){
   for(let i=0;i<a.length;i+=4) s += Math.abs(a[i]-b[i]) + Math.abs(a[i+1]-b[i+1]) + Math.abs(a[i+2]-b[i+2]);
   return s / (W*H*3);
 }
-// correlazione normalizzata con piccoli spostamenti, dritta e capovolta
+// percentuale della cornice diversa dal riferimento: non dipende dai colori della carta
+function coverage(a,b){
+  let k = 0;
+  for(let i=0;i<a.length;i+=4) if(Math.abs(a[i]-b[i]) + Math.abs(a[i+1]-b[i+1]) + Math.abs(a[i+2]-b[i+2]) > 60) k++;
+  return k * 100 / (W*H);
+}
+// correlazione normalizzata con piccoli spostamenti, dritta e capovolta.
+// Conta solo i punti dove nel campione c'è la carta: il tappetino renderebbe simili fronte e retro.
+// Ogni colore è confrontato a parte (disegno), poi il punteggio cala se il colore medio è diverso.
 function correlation(img, tpl, dx, dy, flip){
-  let n=0, sa=0, sb=0, saa=0, sbb=0, sab=0;
+  let n=0; const sa=[0,0,0], sb=[0,0,0], saa=[0,0,0], sbb=[0,0,0], sab=[0,0,0];
   for(let y=4;y<H-4;y++) for(let x=4;x<W-4;x++){
     const i = ((y+dy)*W + (x+dx))*4;
     const j = (flip ? (H-1-y)*W + (W-1-x) : y*W + x)*4;
+    if(background && Math.abs(tpl[j]-background[j]) + Math.abs(tpl[j+1]-background[j+1]) + Math.abs(tpl[j+2]-background[j+2]) < 45) continue;
+    n++;
     for(let c=0;c<3;c++){
       const a = img[i+c], b = tpl[j+c];
-      n++; sa+=a; sb+=b; saa+=a*a; sbb+=b*b; sab+=a*b;
+      sa[c]+=a; sb[c]+=b; saa[c]+=a*a; sbb[c]+=b*b; sab[c]+=a*b;
     }
   }
-  const den = Math.sqrt((saa - sa*sa/n) * (sbb - sb*sb/n));
-  return den > 0 ? (sab - sa*sb/n) / den : 0;
+  if(n < 20) return 0;
+  let cov=0, va=0, vb=0, dist=0;
+  for(let c=0;c<3;c++){
+    cov += sab[c] - sa[c]*sb[c]/n; va += saa[c] - sa[c]*sa[c]/n; vb += sbb[c] - sb[c]*sb[c]/n;
+    dist += Math.abs(sa[c]-sb[c])/n;
+  }
+  const den = Math.sqrt(va*vb);
+  const r = den > 0 ? cov/den : 0;
+  return r * Math.max(0, 1 - dist/120);
 }
 function backScore(img){
   let best = 0;
   for(const t of backs) for(const flip of [false,true])
-    for(let dy=-4;dy<=4;dy+=2) for(let dx=-4;dx<=4;dx+=2)
+    for(let dy=-4;dy<=4;dy++) for(let dx=-4;dx<=4;dx++)
       best = Math.max(best, correlation(img,t,dx,dy,flip));
   return best;
 }
@@ -140,13 +157,14 @@ function beep(freq, times){
   } catch(e) {}
 }
 
-async function capture(img){
-  const score = backScore(img);
-  const side = score >= $("sim").value/100 ? "retro" : "fronte";
+function sideOf(score){ return score >= $("sim").value/100 ? "retro" : "fronte"; }
+
+async function capture(img, score){
+  const side = sideOf(score);
   const other = side === "retro" ? "fronte" : "retro";
   const replaced = !!pending[side];
   pending[side] = await photo();
-  lastShot = new Uint8ClampedArray(img);
+  lastShot = new Uint8ClampedArray(img); lastSide = side;
   const info = " (somiglianza retro " + Math.round(score*100) + "%)";
   if(pending[other]){
     const card = {id: Date.now(), code:"", state:"lettura", sent:false, game:$("game").value, lang:$("lang").value,
@@ -166,13 +184,19 @@ async function tick(){
     busy = true;
     try {
       const img = sample();
-      const present = diff(img, background) > +$("pres").value;
+      const present = coverage(img, background) > +$("pres").value;
       stable = prev && diff(img, prev) < STABLE_DIFF ? stable+1 : 0;
       prev = new Uint8ClampedArray(img);
-      if(!present && stable >= 2) lastShot = null;       // carta tolta: pronto per la successiva
-      const changed = !lastShot || diff(img, lastShot) > +$("pres").value;
+      if(!present && stable >= 2){ lastShot = null; lastSide = null; }   // carta tolta: pronto per la successiva
+      let changed = !lastShot || coverage(img, lastShot) > +$("pres").value;
+      let score = null;
+      if(present && stable >= STABLE_FRAMES){
+        score = backScore(img);
+        // carta girata sul posto: l'immagine cambia poco, ma il lato riconosciuto è diverso
+        if(!changed && sideOf(score) !== lastSide) changed = true;
+      }
       guide.classList.toggle("ok", present && !changed);
-      if(present && changed && stable >= STABLE_FRAMES){ stable = 0; await capture(img); }
+      if(present && changed && score !== null){ stable = 0; await capture(img, score); }
     } catch(e) { say("Errore: " + e.message); }
     busy = false;
   }
@@ -201,7 +225,13 @@ function layout(){
   $("wrap").style.width = "min(100%, " + (65*vw/vh) + "vh)";
   Object.assign(guide.style, {left:roi.x/vw*100+"%", top:roi.y/vh*100+"%", width:w/vw*100+"%", height:h/vh*100+"%"});
 }
-video.addEventListener("resize", () => { layout(); if(background){ background = null; stop(); $("run").disabled = true; say("Schermo ruotato: registra di nuovo il tappetino vuoto."); } });
+// Chrome su Android spesso cambia risoluzione subito dopo l'avvio: si azzera il tappetino solo se il telefono ruota davvero
+video.addEventListener("resize", () => {
+  layout();
+  const o = video.videoWidth > video.videoHeight;
+  if(background && orient !== null && o !== orient){ background = null; stop(); $("run").disabled = true; say("Schermo ruotato: registra di nuovo il tappetino vuoto."); }
+  orient = o;
+});
 function ready(){ $("run").disabled = !(background && backs.length); }
 function stop(){ running = false; $("run").textContent = "4. Avvia scansione"; }
 
@@ -211,14 +241,14 @@ $("bg").onclick = () => {
 };
 $("back").onclick = () => {
   const img = sample();
-  if(diff(img, background) <= +$("pres").value){ say("Non rilevo la carta: controlla posizione, contrasto o sensibilità."); return; }
+  if(coverage(img, background) <= +$("pres").value){ say("Non rilevo la carta: controlla posizione, contrasto o sensibilità."); return; }
   backs.push(new Uint8ClampedArray(img));
   try { localStorage.setItem("backs", JSON.stringify(backs.map(a => Array.from(a)))); } catch(e) {}
   ready(); say("Campioni di retro registrati: " + backs.length + ". Togli la carta e avvia la scansione.");
 };
 $("run").onclick = () => {
   if(running){ stop(); say("Scansione in pausa."); return; }
-  running = true; prev = null; stable = 0; lastShot = null;
+  running = true; prev = null; stable = 0; lastShot = null; lastSide = null;
   $("run").textContent = "Metti in pausa"; say("Appoggia una carta nella cornice."); tick();
 };
 $("discard").onclick = () => { pending = {}; say("Carta in corso scartata. Togli la carta e ricomincia."); };
