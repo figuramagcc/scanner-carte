@@ -47,7 +47,6 @@ details{margin-top:12px;background:#1c1f26;border-radius:8px;padding:10px}
 <button id="run" class="main" disabled>4. Avvia scansione</button>
 <div class="row"><button id="discard">Scarta carta in corso</button><button id="clearBacks">Cancella campioni retro</button></div>
 <label>Sensibilità rilevamento carta, % di cornice coperta (più basso = più sensibile): <span id="vp"></span><input id="pres" type="range" min="5" max="60" value="25"></label>
-<label>Soglia riconoscimento retro: <span id="vs"></span><input id="sim" type="range" min="30" max="90" value="60"></label>
 <h1 style="margin-top:16px">Carte acquisite: <span id="count">0</span></h1>
 <div id="list"></div>
 <button id="send" class="main" disabled>Invia a Drive le carte pronte</button>
@@ -68,7 +67,7 @@ let STABLE_DIFF = 5;                        // quanto può cambiare l'immagine f
 const small = document.createElement("canvas"); small.width = W; small.height = H;
 const sctx = small.getContext("2d", {willReadFrequently:true});
 let roi, background = null, backs = [], running = false, prev = null, stable = 0;
-let lastShot = null, lastSide = null, orient = null, pending = {}, cards = [], busy = false, audio = null, db = null;
+let lastShot = null, lastScore = null, orient = null, pending = [], cards = [], busy = false, audio = null, db = null;
 
 try { backs = JSON.parse(localStorage.getItem("backs") || "[]").map(a => Uint8ClampedArray.from(a)); } catch(e) {}
 
@@ -138,13 +137,13 @@ function correlation(img, tpl, dx, dy, flip){
   }
   if(n < 20) return 0;
   let cov=0, va=0, vb=0, dist=0;
-  for(let c=0;c<3;c++){
-    cov += sab[c] - sa[c]*sb[c]/n; va += saa[c] - sa[c]*sa[c]/n; vb += sbb[c] - sb[c]*sb[c]/n;
-    dist += Math.abs(sa[c]-sb[c])/n;
-  }
+  for(let c=0;c<3;c++){ cov += sab[c] - sa[c]*sb[c]/n; va += saa[c] - sa[c]*sa[c]/n; vb += sbb[c] - sb[c]*sb[c]/n; }
+  // tinta media (proporzioni tra rosso, verde e blu): non cambia se la fotocamera schiarisce o scurisce
+  const ta = sa.reduce((s,v) => s + v + 10*n, 0), tb = sb.reduce((s,v) => s + v + 10*n, 0);
+  for(let c=0;c<3;c++) dist += Math.abs((sa[c] + 10*n)/ta - (sb[c] + 10*n)/tb);
   const den = Math.sqrt(va*vb);
   const r = den > 0 ? cov/den : 0;
-  return r * Math.max(0, 1 - dist/120);
+  return r * Math.max(0, 1 - dist*2.5);
 }
 function backScore(img){
   let best = 0;
@@ -227,25 +226,25 @@ function beep(freq, times){
   } catch(e) {}
 }
 
-function sideOf(score){ return score >= $("sim").value/100 ? "retro" : "fronte"; }
-
+// Ogni carta = due foto. Il retro è quella delle due più simile al campione di retro:
+// il confronto relativo regge anche quando luce ed esposizione cambiano da una carta all'altra.
 async function capture(img, score){
-  const side = sideOf(score);
-  const other = side === "retro" ? "fronte" : "retro";
-  const replaced = !!pending[side];
-  pending[side] = await photo();
-  lastShot = new Uint8ClampedArray(img); lastSide = side;
-  const info = " (somiglianza retro " + Math.round(score*100) + "%)";
-  if(pending[other]){
-    const card = {id: Date.now(), code:"", state:"lettura", sent:false, game:$("game").value, lang:$("lang").value,
-      set:$("set").value.trim().toUpperCase(), fronte: pending.fronte, retro: pending.retro};
-    pending = {};
-    cards.push(card); store("put", card); addRow(card); counts(); enqueue(card);
-    beep(1200,2); say("Carta completa" + info + ". Toglila e appoggia la prossima.");
-  } else {
-    beep(replaced ? 300 : 800, 1);
-    say((replaced ? "ATTENZIONE: di nuovo il " + side + ", foto sostituita" : "Acquisito " + side) + info + ". Ora mostra il " + other + ".");
+  pending.push({blob: await photo(), score});
+  lastShot = new Uint8ClampedArray(img); lastScore = score;
+  const pct = s => Math.round(s*100) + "%";
+  if(pending.length < 2){
+    beep(800, 1);
+    say("Primo lato acquisito (somiglianza retro " + pct(score) + "). Ora gira la carta.");
+    return;
   }
+  const [a, b] = pending; pending = [];
+  const retro = b.score > a.score ? b : a, fronte = retro === a ? b : a;
+  const unsure = Math.abs(a.score - b.score) < 0.08;
+  const card = {id: Date.now(), code:"", state:"lettura", sent:false, game:$("game").value, lang:$("lang").value,
+    set:$("set").value.trim().toUpperCase(), fronte: fronte.blob, retro: retro.blob, unsure};
+  cards.push(card); store("put", card); addRow(card); counts(); enqueue(card);
+  beep(unsure ? 300 : 1200, 2);
+  say("Carta completa (retro " + pct(retro.score) + ", fronte " + pct(fronte.score) + ")" + (unsure ? " - ATTENZIONE: fronte e retro incerti" : "") + ". Toglila e appoggia la prossima.");
 }
 
 async function tick(){
@@ -257,13 +256,13 @@ async function tick(){
       const present = coverage(img, background) > +$("pres").value;
       stable = prev && diff(img, prev) < STABLE_DIFF ? stable+1 : 0;
       prev = new Uint8ClampedArray(img);
-      if(!present && stable >= 2){ lastShot = null; lastSide = null; }   // carta tolta: pronto per la successiva
+      if(!present && stable >= 2){ lastShot = null; lastScore = null; }   // carta tolta: pronto per il lato/carta successivo
       let changed = !lastShot || coverage(img, lastShot) > +$("pres").value;
       let score = null;
       if(present && stable >= STABLE_FRAMES){
         score = backScore(img);
-        // carta girata sul posto: l'immagine cambia poco, ma il lato riconosciuto è diverso
-        if(!changed && sideOf(score) !== lastSide) changed = true;
+        // carta girata sul posto: l'immagine cambia poco, ma la somiglianza al retro cambia molto
+        if(!changed && lastScore !== null && Math.abs(score - lastScore) > 0.15) changed = true;
       }
       guide.classList.toggle("ok", present && !changed);
       if(present && changed && score !== null){ stable = 0; await capture(img, score); }
@@ -322,10 +321,10 @@ $("back").onclick = () => {
 };
 $("run").onclick = () => {
   if(running){ stop(); say("Scansione in pausa."); return; }
-  running = true; prev = null; stable = 0; lastShot = null; lastSide = null;
+  running = true; prev = null; stable = 0; lastShot = null; lastScore = null;
   $("run").textContent = "Metti in pausa"; say("Appoggia una carta nella cornice."); tick();
 };
-$("discard").onclick = () => { pending = {}; say("Carta in corso scartata. Togli la carta e ricomincia."); };
+$("discard").onclick = () => { pending = []; say("Carta in corso scartata. Togli la carta e ricomincia."); };
 $("clearBacks").onclick = () => {
   if($("clearBacks").dataset.sure !== "1"){ arm($("clearBacks")); return; }
   backs = []; try { localStorage.removeItem("backs"); } catch(e) {}
@@ -337,8 +336,8 @@ $("wipe").onclick = () => {
 };
 function arm(b){ b.dataset.label = b.textContent; b.dataset.sure = "1"; b.textContent = "Premi ancora per confermare"; setTimeout(() => disarm(b), 4000); }
 function disarm(b){ if(b.dataset.sure === "1"){ b.dataset.sure = ""; b.textContent = b.dataset.label; } }
-function labels(){ $("vp").textContent = $("pres").value; $("vs").textContent = $("sim").value + "%"; }
-$("pres").oninput = $("sim").oninput = labels; labels();
+function labels(){ $("vp").textContent = $("pres").value; }
+$("pres").oninput = labels; labels();
 
 // ---------- elenco ----------
 const rows = new Map();
@@ -353,8 +352,9 @@ function update(c){
   const st = c.sent ? "Inviata a Drive" : c.state === "lettura" ? "Lettura del codice..." : c.state === "ok" ? "Codice pronto" : "DA CONTROLLARE";
   r.name.textContent = c.name ? c.name + (c.number && c.number !== c.code ? "  " + c.number : "") + (c.setName ? " · " + c.setName : "") : "";
   r.lg.value = c.lang; r.lg.disabled = c.sent || c.lang === "AUTO"; r.lg.style.display = c.lang === "AUTO" ? "none" : "";
-  r.note.textContent = st + " - " + c.game + (c.lang === "AUTO" ? "" : " " + c.lang) + (c.error ? " - " + c.error : "");
-  r.note.className = c.state === "controllare" || c.error ? "warn" : "";
+  r.note.textContent = st + " - " + c.game + (c.lang === "AUTO" ? "" : " " + c.lang) + (c.unsure ? " - fronte/retro incerti: usa ⇄ se sono scambiati" : "") + (c.error ? " - " + c.error : "");
+  r.note.className = c.state === "controllare" || c.error || c.unsure ? "warn" : "";
+  r.sw.disabled = c.sent;
   r.ok.style.display = c.state === "controllare" ? "" : "none";
   counts();
 }
@@ -376,18 +376,25 @@ function addRow(c){
   const ok = document.createElement("button"); ok.textContent = "OK";
   ok.onclick = async () => {
     if(!c.code.trim()){ say("Scrivi il codice prima di confermare."); return; }
-    c.code = c.code.trim().toUpperCase(); c.edited = true; c.error = "cerco il nome..."; save(c);
+    c.code = c.code.trim().toUpperCase(); c.edited = true; c.unsure = false; c.error = "cerco il nome..."; save(c);
     const found = await identify(c).catch(() => false);
     if(!found) c.error = c.error || "nome non trovato, invio solo il codice";
     c.state = "ok"; save(c); autoSend();
+  };
+  // scambia fronte e retro e rilegge il codice dal nuovo fronte
+  const sw = document.createElement("button"); sw.textContent = "⇄"; sw.title = "Scambia fronte e retro";
+  sw.onclick = () => {
+    [c.fronte, c.retro] = [c.retro, c.fronte];
+    Object.assign(c, {unsure: false, edited: false, state: "lettura", code: "", name: "", error: ""});
+    store("put", c); render(); enqueue(c);
   };
   const del = document.createElement("button"); del.textContent = "X";
   del.onclick = () => {
     if(del.dataset.sure !== "1"){ arm(del); return; }
     cards.splice(cards.indexOf(c),1); store("delete", c.id); urls.forEach(URL.revokeObjectURL); rows.delete(c.id); row.remove(); counts();
   };
-  row.append(mid, ok, del); $("list").prepend(row);
-  rows.set(c.id, {inp, name, lg, note, ok}); update(c);
+  row.append(mid, ok, sw, del); $("list").prepend(row);
+  rows.set(c.id, {inp, name, lg, note, ok, sw}); update(c);
 }
 function render(){ rows.clear(); $("list").textContent = ""; cards.forEach(addRow); counts(); }
 
@@ -479,6 +486,7 @@ function enqueue(c){
         else if(auto && !r.lang && c.game !== "One Piece"){ c.state = "controllare"; c.error = "lingua non riconosciuta: controllala"; }
       }
     } catch(e) { if(c.edited) return; c.state = "controllare"; c.error = "lettura non disponibile, controlla la connessione"; }
+    if(c.unsure) c.state = "controllare";
     save(c); autoSend();
   });
 }
