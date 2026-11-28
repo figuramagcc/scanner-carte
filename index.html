@@ -41,8 +41,8 @@ details{margin-top:12px;background:#1c1f26;border-radius:8px;padding:10px}
 <div class="f"><input id="set" placeholder="Sigla set Pokemon (facoltativa, se il lotto e dello stesso set)" autocapitalize="characters"></div>
 <div id="wrap"><video id="video" playsinline muted></video><div id="guide"></div></div>
 <div id="status">Fissa il telefono sul supporto, poi avvia la fotocamera.</div>
-<button id="backShot" class="main" style="display:none;background:#16a34a;font-size:18px;padding:16px">SCATTA RETRO</button>
-<label style="margin-top:4px"><input id="manual" type="checkbox"> Fronte e retro con tasto: il fronte si scatta da solo, poi giri la carta e premi SCATTA RETRO (non serve il campione di retro)</label>
+<button id="shot" class="main" style="display:none;font-size:20px;padding:20px">SCATTA FRONTE</button>
+<label style="margin-top:4px"><input id="manual" type="checkbox"> Scatto con tasti: premi SCATTA FRONTE, giri la carta, premi SCATTA RETRO (non serve il campione di retro)</label>
 <button id="start" class="main">1. Avvia fotocamera</button>
 <button id="bg" disabled>2. Registra il tappetino vuoto</button>
 <button id="back" disabled>3. Registra un campione di retro (uno per gioco)</button>
@@ -228,32 +228,36 @@ function beep(freq, times){
   } catch(e) {}
 }
 
-// ---------- modalità con tasto: fronte automatico, poi SCATTA RETRO ----------
+// ---------- modalità con tasti: SCATTA FRONTE, poi SCATTA RETRO ----------
 let waitingBack = false;
 const manual = () => $("manual").checked;
-function showBackBtn(on){ waitingBack = on; $("backShot").style.display = on ? "" : "none"; }
-async function captureFront(img){
-  pending = [{blob: await photo(), score: 0}];
-  lastShot = new Uint8ClampedArray(img);
-  showBackBtn(true); beep(800, 1);
-  say("FRONTE acquisito. Gira la carta e premi SCATTA RETRO.");
+function showShot(){
+  const b = $("shot");
+  b.style.display = running && manual() ? "" : "none";
+  b.textContent = waitingBack ? "SCATTA RETRO" : "SCATTA FRONTE";
+  b.style.background = waitingBack ? "#16a34a" : "#2563eb";
 }
-$("backShot").onclick = async () => {
-  if(!waitingBack || busy) return;
+$("shot").onclick = async () => {
+  if(busy || !running) return;
   busy = true;
   try {
     await new Promise(r => setTimeout(r, 400));          // lascia fermare il telefono dopo il tocco
     const img = sample();
-    if(coverage(img, background) <= +$("pres").value){ say("Non vedo la carta nella cornice: rimettila e premi di nuovo SCATTA RETRO."); return; }
-    const retro = await photo(), fronte = pending[0].blob;
-    pending = []; lastShot = new Uint8ClampedArray(img); prev = null; stable = 0;
-    showBackBtn(false);
-    const card = {id: Date.now(), code:"", state:"lettura", sent:false, game:$("game").value, lang:$("lang").value,
-      set:$("set").value.trim().toUpperCase(), fronte, retro};
-    cards.push(card); store("put", card); addRow(card); counts(); enqueue(card);
-    beep(1200, 2); say("Carta completa. Togli la carta e appoggia il FRONTE della prossima.");
+    const side = waitingBack ? "RETRO" : "FRONTE";
+    if(coverage(img, background) <= +$("pres").value){ say("Non vedo la carta nella cornice: sistemala e premi di nuovo SCATTA " + side + "."); return; }
+    const blob = await photo();
+    if(!waitingBack){
+      pending = [{blob}]; waitingBack = true; beep(800, 1);
+      say("FRONTE acquisito. Gira la carta e premi SCATTA RETRO.");
+    } else {
+      const card = {id: Date.now(), code:"", state:"lettura", sent:false, game:$("game").value, lang:$("lang").value,
+        set:$("set").value.trim().toUpperCase(), fronte: pending[0].blob, retro: blob};
+      pending = []; waitingBack = false;
+      cards.push(card); store("put", card); addRow(card); counts(); enqueue(card);
+      beep(1200, 2); say("Carta completa. Appoggia il FRONTE della prossima e premi SCATTA FRONTE.");
+    }
   } catch(e) { say("Errore: " + e.message); }
-  finally { busy = false; }
+  finally { busy = false; showShot(); }
 };
 
 // Ogni carta = due foto. Il retro è quella delle due più simile al campione di retro:
@@ -295,9 +299,8 @@ async function tick(){
         if(!changed && lastScore !== null && Math.abs(score - lastScore) > 0.15) changed = true;
       }
       if(manual()){
-        // modalità con tasto: il fronte si scatta da solo, poi si aspetta il tasto SCATTA RETRO
-        guide.classList.toggle("ok", present && (waitingBack || !changed));
-        if(!waitingBack && present && changed && stable >= STABLE_FRAMES){ stable = 0; await captureFront(img); }
+        // modalità con tasti: niente scatti automatici, la cornice diventa verde quando la carta è ferma
+        guide.classList.toggle("ok", present && stable >= 2);
       } else {
         guide.classList.toggle("ok", present && !changed);
         if(present && changed && score !== null){ stable = 0; await capture(img, score); }
@@ -338,7 +341,7 @@ video.addEventListener("resize", () => {
   orient = o;
 });
 function ready(){ $("run").disabled = !(background && (backs.length || manual())); }
-function stop(){ running = false; $("run").textContent = "4. Avvia scansione"; }
+function stop(){ running = false; $("run").textContent = "4. Avvia scansione"; showShot(); }
 
 $("bg").onclick = async () => {
   $("bg").disabled = true; say("Misuro il tappetino, non muovere niente...");
@@ -358,9 +361,10 @@ $("back").onclick = () => {
 $("run").onclick = () => {
   if(running){ stop(); say("Scansione in pausa."); return; }
   running = true; prev = null; stable = 0; lastShot = null; lastScore = null;
-  $("run").textContent = "Metti in pausa"; say(manual() ? "Appoggia il FRONTE della carta nella cornice." : "Appoggia una carta nella cornice."); tick();
+  $("run").textContent = "Metti in pausa"; showShot();
+  say(manual() ? (waitingBack ? "Gira la carta e premi SCATTA RETRO." : "Appoggia il FRONTE della carta e premi SCATTA FRONTE.") : "Appoggia una carta nella cornice."); tick();
 };
-$("discard").onclick = () => { pending = []; showBackBtn(false); say("Carta in corso scartata. Togli la carta e ricomincia."); };
+$("discard").onclick = () => { pending = []; waitingBack = false; showShot(); say("Carta in corso scartata. Togli la carta e ricomincia."); };
 $("clearBacks").onclick = () => {
   if($("clearBacks").dataset.sure !== "1"){ arm($("clearBacks")); return; }
   backs = []; try { localStorage.removeItem("backs"); } catch(e) {}
@@ -467,8 +471,8 @@ function parseCode(text, game, fixedSet){
 // Se l'OCR inglese trova parole inglesi comuni la carta è EN, altrimenti JP.
 // solo parole di almeno 3 lettere: quelle più corte comparirebbero per caso anche leggendo il giapponese
 const EN_WORDS = ["the","your","this","you","may","card","cards","opponent","opponent's","turn","character","characters","add","hand","deck","play","rest","gains","during","from","when","then","other","and","give","power","cost","base","attack","attacking","leader","life","trash","draw","reveal","place","bottom","top","instead"];
-async function readLangOP(w, bmp){
-  const c = document.createElement("canvas"); const sx = bmp.width*0.05, sw = bmp.width*0.9, sy = bmp.height*0.45, sh = bmp.height*0.42;
+async function readLangOP(w, bmp, card){
+  const c = document.createElement("canvas"); const sx = card.x + card.w*0.05, sw = card.w*0.9, sy = card.y + card.h*0.45, sh = card.h*0.42;
   c.width = 1600; c.height = Math.round(1600*sh/sw);
   const g = c.getContext("2d"); g.filter = "grayscale(1) contrast(1.4)";
   g.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
@@ -483,25 +487,70 @@ function band(bmp, x0, x1, invert){
   g.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
   return c;
 }
+// trova la carta dentro la foto: il colore del bordo della foto è il tappetino, la carta è ciò che se ne discosta
+function locateCard(bmp){
+  const S = 300, h = Math.round(S*bmp.height/bmp.width), c = document.createElement("canvas"); c.width = S; c.height = h;
+  const g = c.getContext("2d", {willReadFrequently:true}); g.drawImage(bmp, 0, 0, S, h);
+  const d = g.getImageData(0, 0, S, h).data, px = (x,y) => { const i = (y*S + x)*4; return [d[i], d[i+1], d[i+2]]; };
+  const border = []; for(let x=0;x<S;x+=3) border.push(px(x,1), px(x,h-2)); for(let y=0;y<h;y+=3) border.push(px(1,y), px(S-2,y));
+  const med = [0,1,2].map(k => border.map(p => p[k]).sort((a,b) => a-b)[border.length >> 1]);
+  const rows = new Uint32Array(h), cols = new Uint32Array(S);
+  for(let y=0;y<h;y++) for(let x=0;x<S;x++){ const p = px(x,y); if(Math.abs(p[0]-med[0]) + Math.abs(p[1]-med[1]) + Math.abs(p[2]-med[2]) > 70){ rows[y]++; cols[x]++; } }
+  const edge = arr => { const t = Math.max(...arr)*0.35; let s = -1, e = -1; arr.forEach((v,i) => { if(v > t){ if(s < 0) s = i; e = i; } }); return [s, e]; };
+  const [y0, y1] = edge(rows), [x0, x1] = edge(cols);
+  if(x0 < 0 || x1 - x0 < S*0.3 || y1 - y0 < h*0.3) return {x:0, y:0, w:bmp.width, h:bmp.height};   // non trovata: tutta la foto
+  const k = bmp.width / S;
+  return {x: x0*k, y: y0*k, w: (x1 - x0 + 1)*k, h: (y1 - y0 + 1)*k};
+}
+// striscia sottile della carta, ingrandita e in bianco/nero (soglia di Otsu), con bordo bianco per Tesseract
+function stripCrop(bmp, card, rx0, rx1, ry0, ry1, invert){
+  const sx = card.x + card.w*rx0, sy = card.y + card.h*ry0, sw = card.w*(rx1-rx0), sh = card.h*(ry1-ry0);
+  const H = 90, Wd = Math.max(1, Math.round(H*sw/sh)), c = document.createElement("canvas"); c.width = Wd; c.height = H;
+  const g = c.getContext("2d", {willReadFrequently:true}); g.filter = "grayscale(1)"; g.drawImage(bmp, sx, sy, sw, sh, 0, 0, Wd, H);
+  const im = g.getImageData(0, 0, Wd, H), a = im.data, hist = new Array(256).fill(0);
+  for(let i=0;i<a.length;i+=4) hist[a[i]]++;
+  const tot = Wd*H; let sum = 0; for(let i=0;i<256;i++) sum += i*hist[i];
+  let sB = 0, wB = 0, best = 0, thr = 128;
+  for(let i=0;i<256;i++){ wB += hist[i]; if(!wB) continue; const wF = tot - wB; if(!wF) break; sB += i*hist[i]; const mB = sB/wB, mF = (sum - sB)/wF, v = wB*wF*(mB - mF)*(mB - mF); if(v > best){ best = v; thr = i; } }
+  for(let i=0;i<a.length;i+=4){ let v = a[i] > thr ? 255 : 0; if(invert) v = 255 - v; a[i] = a[i+1] = a[i+2] = v; }
+  g.putImageData(im, 0, 0);
+  const o = document.createElement("canvas"); o.width = Wd + 40; o.height = H + 40;
+  const og = o.getContext("2d"); og.fillStyle = "#fff"; og.fillRect(0, 0, o.width, o.height); og.drawImage(c, 20, 20);
+  return o;
+}
+const CODE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/ ", ALL_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/. ";
 async function readCode(c){
-  const w = await getWorker(), bmp = await createImageBitmap(c.fronte);
-  const side = c.game === "One Piece" ? [0.45, 1] : [0, 0.6];
-  const passes = [[...side,false], [...side,true], [0,1,false], [0,1,true]];
+  const w = await getWorker(), bmp = await createImageBitmap(c.fronte), card = locateCard(bmp);
   const found = new Map(), langVotes = {};
-  for(const p of passes){
-    const r = parseCode((await w.recognize(band(bmp, ...p))).data.text, c.game, c.set);
-    if(!r) continue;
+  const add = r => {
+    if(!r) return false;
     if(r.lang) langVotes[r.lang] = (langVotes[r.lang] || 0) + 1;
     const f = found.get(r.code) || {...r, n:0}; f.n++; found.set(r.code, f);
-    if(f.n >= 2 && f.full) break;
+    return f.n >= 2 && f.full;
+  };
+  // 1) strisce sottili nella zona del codice: One Piece in basso a destra, Pokemon in basso a sinistra
+  const [x0, x1] = c.game === "One Piece" ? [0.50, 0.97] : [0.02, 0.60];
+  await w.setParameters({tessedit_char_whitelist: CODE_CHARS});
+  let done = false;
+  for(let y = 0.83; y <= 0.975 && !done; y += 0.015)
+    for(const inv of [true, false]){
+      if(add(parseCode((await w.recognize(stripCrop(bmp, card, x0, x1, y, y + 0.035, inv))).data.text, c.game, c.set))){ done = true; break; }
+    }
+  // 2) se non basta: le fasce larghe del metodo precedente
+  await w.setParameters({tessedit_char_whitelist: ALL_CHARS});
+  if(!done){
+    const side = c.game === "One Piece" ? [0.45, 1] : [0, 0.6];
+    for(const p of [[...side,false], [...side,true], [0,1,false], [0,1,true]])
+      if(add(parseCode((await w.recognize(band(bmp, ...p))).data.text, c.game, c.set))) break;
   }
   let lang = Object.keys(langVotes).sort((a,b) => langVotes[b] - langVotes[a])[0] || "";
-  if(c.lang === "AUTO" && c.game === "One Piece") lang = await readLangOP(w, bmp);
+  if(c.lang === "AUTO" && c.game === "One Piece") lang = await readLangOP(w, bmp, card);
   const list = [...found.values()].sort((a,b) => (b.full - a.full) || (b.n - a.n));
   const best = list[0];
   if(!best) return {code:"", sure:false, lang};
   // sicuro solo se letto due volte uguale e senza un'altra lettura altrettanto frequente
-  return {code: best.code, sure: best.full && best.n >= 2 && !list.some(o => o !== best && o.full && o.n >= best.n), lang};
+  return {code: best.code, sure: best.full && best.n >= 2 && !list.some(o => o !== best && o.full && o.n >= best.n), lang,
+    single: best.full && list.filter(o => o.full).length === 1};       // una sola lettura completa, nessuna alternativa
 }
 function enqueue(c){
   queue = queue.then(async () => {
@@ -520,6 +569,7 @@ function enqueue(c){
         if(c.edited) return;
         if(!found){ c.state = "controllare"; c.error = c.error || "nome non trovato: controlla il codice"; }
         else if(auto && !r.lang && c.game !== "One Piece"){ c.state = "controllare"; c.error = "lingua non riconosciuta: controllala"; }
+        else if(!r.sure && r.single) c.state = "ok";     // letto una volta sola ma esiste nel database: valido
       }
     } catch(e) { if(c.edited) return; c.state = "controllare"; c.error = "lettura non disponibile, controlla la connessione"; }
     if(c.unsure) c.state = "controllare";
@@ -619,7 +669,7 @@ langs(saved.lang);
 $("url").value = saved.url || ""; $("key").value = saved.key || ""; $("auto").checked = !!saved.auto;
 $("manual").checked = saved.manual !== false;           // modalità con tasto attiva di default
 function keep(){ try { localStorage.setItem("settings", JSON.stringify({game:$("game").value, lang:$("lang").value, url:$("url").value.trim(), key:$("key").value, auto:$("auto").checked, manual:$("manual").checked})); } catch(e) {} }
-$("manual").onchange = () => { keep(); pending = []; showBackBtn(false); ready(); };
+$("manual").onchange = () => { keep(); pending = []; waitingBack = false; showShot(); ready(); };
 $("game").onchange = () => { langs(); $("set").value = ""; keep(); };
 for(const id of ["lang","url","key","auto"]) $(id).onchange = keep;
 
