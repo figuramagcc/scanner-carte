@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scanner carte Figurama</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#14161a;color:#eee;padding:12px}
+h1{font-size:18px;margin:0 0 8px}
+#wrap{position:relative;margin:0 auto;display:none;max-width:100%}
+video{width:100%;display:block;border-radius:8px}
+#guide{position:absolute;border:3px dashed #fff;border-radius:8px;pointer-events:none}
+#guide.ok{border:4px solid #35d07f}
+#status{padding:10px;margin:8px 0;background:#232730;border-radius:8px;text-align:center;font-size:15px}
+button{font-size:15px;padding:12px;border:0;border-radius:8px;background:#3a4150;color:#fff;width:100%;margin-top:6px}
+button.main{background:#2563eb}
+button:disabled{opacity:.4}
+.row{display:flex;gap:6px}
+label{display:block;font-size:13px;margin-top:10px;color:#bbb}
+input[type=range]{width:100%}
+.card{display:flex;gap:8px;align-items:center;background:#232730;padding:8px;border-radius:8px;margin-top:6px}
+.card img{width:48px;height:67px;object-fit:cover;border-radius:4px}
+.card input{min-width:0;font-size:15px;padding:10px;border-radius:6px;border:1px solid #555;background:#14161a;color:#fff;text-transform:uppercase}
+.card button{width:auto;margin:0}
+select,.f input{width:100%;font-size:15px;padding:10px;border-radius:6px;border:1px solid #555;background:#14161a;color:#fff}
+.f{margin-bottom:6px}
+.card small{display:block;font-size:12px;margin-top:3px;color:#bbb}
+.card small.warn{color:#ffb020}
+.card .mid{flex:1;min-width:0}
+.card .mid input{width:100%}
+details{margin-top:12px;background:#1c1f26;border-radius:8px;padding:10px}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+</head>
+<body>
+<h1>Scanner carte Figurama</h1>
+<div class="row f"><select id="game"><option>One Piece</option><option>Pokemon</option></select><select id="lang"></select></div>
+<div class="f"><input id="set" placeholder="Sigla set Pokemon (facoltativa, se il lotto e dello stesso set)" autocapitalize="characters"></div>
+<div id="wrap"><video id="video" playsinline muted></video><div id="guide"></div></div>
+<div id="status">Fissa il telefono sul supporto, poi avvia la fotocamera.</div>
+<button id="start" class="main">1. Avvia fotocamera</button>
+<button id="bg" disabled>2. Registra il tappetino vuoto</button>
+<button id="back" disabled>3. Registra un campione di retro (uno per gioco)</button>
+<button id="run" class="main" disabled>4. Avvia scansione</button>
+<div class="row"><button id="discard">Scarta carta in corso</button><button id="clearBacks">Cancella campioni retro</button></div>
+<label>Sensibilità rilevamento carta (più basso = più sensibile): <span id="vp"></span><input id="pres" type="range" min="6" max="50" value="18"></label>
+<label>Soglia riconoscimento retro: <span id="vs"></span><input id="sim" type="range" min="30" max="90" value="60"></label>
+<h1 style="margin-top:16px">Carte acquisite: <span id="count">0</span></h1>
+<div id="list"></div>
+<button id="send" class="main" disabled>Invia a Drive le carte pronte</button>
+<details><summary>Collegamento a Google Drive</summary>
+<div class="f"><label>Indirizzo dello script (termina con /exec)<input id="url" type="url"></label></div>
+<div class="f"><label>Chiave scelta nello script<input id="key" type="password"></label></div>
+<label><input id="auto" type="checkbox"> Invia da solo le carte con codice letto con sicurezza</label>
+</details>
+<button id="zip" disabled>Scarica foto e CSV (ZIP)</button>
+<button id="wipe">Svuota elenco</button>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const video = $("video"), guide = $("guide");
+const W = 42, H = 59;                       // griglia di analisi, proporzione carta 63x88
+const STABLE_FRAMES = 5, STABLE_DIFF = 5, TICK = 150;
+const small = document.createElement("canvas"); small.width = W; small.height = H;
+const sctx = small.getContext("2d", {willReadFrequently:true});
+let roi, background = null, backs = [], running = false, prev = null, stable = 0;
+let lastShot = null, pending = {}, cards = [], busy = false, audio = null, db = null;
+
+try { backs = JSON.parse(localStorage.getItem("backs") || "[]").map(a => Uint8ClampedArray.from(a)); } catch(e) {}
+
+function say(t){ $("status").textContent = t; }
+
+// ---------- archivio locale ----------
+function openDb(){
+  return new Promise(res => {
+    try {
+      const r = indexedDB.open("scanner-carte", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("cards", {keyPath:"id"});
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => res(null);
+    } catch(e) { res(null); }
+  });
+}
+function store(op, arg){
+  if(!db) return;
+  const s = db.transaction("cards","readwrite").objectStore("cards");
+  s[op](arg);
+}
+
+// ---------- analisi immagine ----------
+function sample(){
+  sctx.drawImage(video, roi.x, roi.y, roi.w, roi.h, 0, 0, W, H);
+  return sctx.getImageData(0,0,W,H).data;
+}
+function diff(a,b){
+  let s = 0;
+  for(let i=0;i<a.length;i+=4) s += Math.abs(a[i]-b[i]) + Math.abs(a[i+1]-b[i+1]) + Math.abs(a[i+2]-b[i+2]);
+  return s / (W*H*3);
+}
+// correlazione normalizzata con piccoli spostamenti, dritta e capovolta
+function correlation(img, tpl, dx, dy, flip){
+  let n=0, sa=0, sb=0, saa=0, sbb=0, sab=0;
+  for(let y=4;y<H-4;y++) for(let x=4;x<W-4;x++){
+    const i = ((y+dy)*W + (x+dx))*4;
+    const j = (flip ? (H-1-y)*W + (W-1-x) : y*W + x)*4;
+    for(let c=0;c<3;c++){
+      const a = img[i+c], b = tpl[j+c];
+      n++; sa+=a; sb+=b; saa+=a*a; sbb+=b*b; sab+=a*b;
+    }
+  }
+  const den = Math.sqrt((saa - sa*sa/n) * (sbb - sb*sb/n));
+  return den > 0 ? (sab - sa*sb/n) / den : 0;
+}
+function backScore(img){
+  let best = 0;
+  for(const t of backs) for(const flip of [false,true])
+    for(let dy=-4;dy<=4;dy+=2) for(let dx=-4;dx<=4;dx+=2)
+      best = Math.max(best, correlation(img,t,dx,dy,flip));
+  return best;
+}
+
+// ---------- scatto ----------
+function photo(){
+  const m = 0.04;                            // margine attorno alla guida
+  const x = Math.max(0, roi.x - roi.w*m), y = Math.max(0, roi.y - roi.h*m);
+  const w = Math.min(video.videoWidth - x, roi.w*(1+2*m)), h = Math.min(video.videoHeight - y, roi.h*(1+2*m));
+  const c = document.createElement("canvas"); c.width = Math.round(w); c.height = Math.round(h);
+  c.getContext("2d").drawImage(video, x, y, w, h, 0, 0, c.width, c.height);
+  return new Promise((res,rej) => c.toBlob(b => b ? res(b) : rej(new Error("foto non riuscita")), "image/jpeg", 0.92));
+}
+function beep(freq, times){
+  try {
+    for(let i=0;i<times;i++){
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = freq; g.gain.value = 0.2; o.connect(g); g.connect(audio.destination);
+      o.start(audio.currentTime + i*0.18); o.stop(audio.currentTime + i*0.18 + 0.12);
+    }
+    if(navigator.vibrate) navigator.vibrate(times>1 ? [80,60,80] : 80);
+  } catch(e) {}
+}
+
+async function capture(img){
+  const score = backScore(img);
+  const side = score >= $("sim").value/100 ? "retro" : "fronte";
+  const other = side === "retro" ? "fronte" : "retro";
+  const replaced = !!pending[side];
+  pending[side] = await photo();
+  lastShot = new Uint8ClampedArray(img);
+  const info = " (somiglianza retro " + Math.round(score*100) + "%)";
+  if(pending[other]){
+    const card = {id: Date.now(), code:"", state:"lettura", sent:false, game:$("game").value, lang:$("lang").value,
+      set:$("set").value.trim().toUpperCase(), fronte: pending.fronte, retro: pending.retro};
+    pending = {};
+    cards.push(card); store("put", card); addRow(card); counts(); enqueue(card);
+    beep(1200,2); say("Carta completa" + info + ". Toglila e appoggia la prossima.");
+  } else {
+    beep(replaced ? 300 : 800, 1);
+    say((replaced ? "ATTENZIONE: di nuovo il " + side + ", foto sostituita" : "Acquisito " + side) + info + ". Ora mostra il " + other + ".");
+  }
+}
+
+async function tick(){
+  if(!running) return;
+  if(!busy){
+    busy = true;
+    try {
+      const img = sample();
+      const present = diff(img, background) > +$("pres").value;
+      stable = prev && diff(img, prev) < STABLE_DIFF ? stable+1 : 0;
+      prev = new Uint8ClampedArray(img);
+      if(!present && stable >= 2) lastShot = null;       // carta tolta: pronto per la successiva
+      const changed = !lastShot || diff(img, lastShot) > +$("pres").value;
+      guide.classList.toggle("ok", present && !changed);
+      if(present && changed && stable >= STABLE_FRAMES){ stable = 0; await capture(img); }
+    } catch(e) { say("Errore: " + e.message); }
+    busy = false;
+  }
+  setTimeout(tick, TICK);
+}
+
+// ---------- comandi ----------
+$("start").onclick = async () => {
+  try {
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    const stream = await navigator.mediaDevices.getUserMedia({audio:false,
+      video:{facingMode:"environment", width:{ideal:3840}, height:{ideal:2160}}});
+    video.srcObject = stream; await video.play();
+    $("wrap").style.display = "block"; layout();
+    try { await navigator.wakeLock.request("screen"); } catch(e) {}
+    $("start").disabled = true; $("bg").disabled = false;
+    say("Lascia il tappetino vuoto e premi il pulsante 2.");
+  } catch(e) { say("Fotocamera non disponibile (" + e.name + "). Apri la pagina in Chrome da un indirizzo https e consenti l'accesso."); }
+};
+function layout(){
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if(!vw) return;
+  let h = vh*0.82, w = h*63/88;
+  if(w > vw*0.88){ w = vw*0.88; h = w*88/63; }
+  roi = {x:(vw-w)/2, y:(vh-h)/2, w, h};
+  $("wrap").style.width = "min(100%, " + (65*vw/vh) + "vh)";
+  Object.assign(guide.style, {left:roi.x/vw*100+"%", top:roi.y/vh*100+"%", width:w/vw*100+"%", height:h/vh*100+"%"});
+}
+video.addEventListener("resize", () => { layout(); if(background){ background = null; stop(); $("run").disabled = true; say("Schermo ruotato: registra di nuovo il tappetino vuoto."); } });
+function ready(){ $("run").disabled = !(background && backs.length); }
+function stop(){ running = false; $("run").textContent = "4. Avvia scansione"; }
+
+$("bg").onclick = () => {
+  background = new Uint8ClampedArray(sample()); $("back").disabled = false; ready();
+  say(backs.length ? "Tappetino registrato. Puoi avviare la scansione." : "Ora appoggia il retro di una carta nella cornice e premi il pulsante 3.");
+};
+$("back").onclick = () => {
+  const img = sample();
+  if(diff(img, background) <= +$("pres").value){ say("Non rilevo la carta: controlla posizione, contrasto o sensibilità."); return; }
+  backs.push(new Uint8ClampedArray(img));
+  try { localStorage.setItem("backs", JSON.stringify(backs.map(a => Array.from(a)))); } catch(e) {}
+  ready(); say("Campioni di retro registrati: " + backs.length + ". Togli la carta e avvia la scansione.");
+};
+$("run").onclick = () => {
+  if(running){ stop(); say("Scansione in pausa."); return; }
+  running = true; prev = null; stable = 0; lastShot = null;
+  $("run").textContent = "Metti in pausa"; say("Appoggia una carta nella cornice."); tick();
+};
+$("discard").onclick = () => { pending = {}; say("Carta in corso scartata. Togli la carta e ricomincia."); };
+$("clearBacks").onclick = () => {
+  if($("clearBacks").dataset.sure !== "1"){ arm($("clearBacks")); return; }
+  backs = []; try { localStorage.removeItem("backs"); } catch(e) {}
+  stop(); ready(); disarm($("clearBacks")); say("Campioni di retro cancellati.");
+};
+$("wipe").onclick = () => {
+  if($("wipe").dataset.sure !== "1"){ arm($("wipe")); return; }
+  cards = []; store("clear"); render(); disarm($("wipe")); say("Elenco svuotato.");
+};
+function arm(b){ b.dataset.label = b.textContent; b.dataset.sure = "1"; b.textContent = "Premi ancora per confermare"; setTimeout(() => disarm(b), 4000); }
+function disarm(b){ if(b.dataset.sure === "1"){ b.dataset.sure = ""; b.textContent = b.dataset.label; } }
+function labels(){ $("vp").textContent = $("pres").value; $("vs").textContent = $("sim").value + "%"; }
+$("pres").oninput = $("sim").oninput = labels; labels();
+
+// ---------- elenco ----------
+const rows = new Map();
+function counts(){
+  $("count").textContent = cards.length; $("zip").disabled = !cards.length;
+  $("send").disabled = !cards.some(c => c.state === "ok" && !c.sent);
+}
+function update(c){
+  const r = rows.get(c.id); if(!r) return;
+  if(document.activeElement !== r.inp) r.inp.value = c.code;
+  r.inp.disabled = c.sent;
+  const st = c.sent ? "Inviata a Drive" : c.state === "lettura" ? "Lettura del codice..." : c.state === "ok" ? "Codice pronto" : "DA CONTROLLARE";
+  r.note.textContent = st + " - " + c.game + " " + c.lang + (c.error ? " - " + c.error : "");
+  r.note.className = c.state === "controllare" || c.error ? "warn" : "";
+  r.ok.style.display = c.state === "controllare" ? "" : "none";
+  counts();
+}
+function save(c){ if(cards.includes(c)){ store("put", c); update(c); } }
+function addRow(c){
+  const row = document.createElement("div"); row.className = "card";
+  const urls = [];
+  for(const s of ["fronte","retro"]){ const im = document.createElement("img"); im.src = URL.createObjectURL(c[s]); urls.push(im.src); im.alt = s; row.append(im); }
+  const mid = document.createElement("div"); mid.className = "mid";
+  const inp = document.createElement("input"); inp.placeholder = "Codice";
+  const note = document.createElement("small"); mid.append(inp, note);
+  inp.oninput = () => { c.code = inp.value; c.state = "controllare"; c.edited = true; save(c); };
+  const ok = document.createElement("button"); ok.textContent = "OK";
+  ok.onclick = () => { if(!c.code.trim()){ say("Scrivi il codice prima di confermare."); return; } c.code = c.code.trim().toUpperCase(); c.state = "ok"; c.edited = true; c.error = ""; save(c); autoSend(); };
+  const del = document.createElement("button"); del.textContent = "X";
+  del.onclick = () => {
+    if(del.dataset.sure !== "1"){ arm(del); return; }
+    cards.splice(cards.indexOf(c),1); store("delete", c.id); urls.forEach(URL.revokeObjectURL); rows.delete(c.id); row.remove(); counts();
+  };
+  row.append(mid, ok, del); $("list").prepend(row);
+  rows.set(c.id, {inp, note, ok}); update(c);
+}
+function render(){ rows.clear(); $("list").textContent = ""; cards.forEach(addRow); counts(); }
+
+// ---------- lettura codice (sul telefono) ----------
+let worker = null, queue = Promise.resolve();
+function getWorker(){
+  if(!worker) worker = (async () => {
+    const w = await Tesseract.createWorker("eng");
+    await w.setParameters({tessedit_pageseg_mode:"11", tessedit_char_whitelist:"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/. "});
+    return w;
+  })().catch(e => { worker = null; throw e; });
+  return worker;
+}
+function parseCode(text, game, fixedSet){
+  const t = text.replace(/[–—_]/g, "-");
+  const dig = s => s.toUpperCase().replace(/[OQD]/g,"0").replace(/[IL]/g,"1").replace(/S/g,"5").replace(/B/g,"8").replace(/Z/g,"2");
+  if(game === "One Piece"){
+    const u = t.toUpperCase();
+    let m = u.match(/(PRB|[O0]P|ST|EB) ?([0-9OQDILSBZ]{2}) ?-? ?([0-9OQDILSBZ]{3})/);
+    if(m) return {code: m[1].replace("0P","OP") + dig(m[2]) + "-" + dig(m[3]), full:true};
+    m = u.match(/(?:^|[^A-Z])P ?- ?(\d{3})(?!\d)/);
+    return m ? {code:"P-" + m[1], full:true} : null;
+  }
+  const n = t.match(/([0-9OIl]{3}) ?\/ ?([0-9OIl]{3})/);
+  if(!n) return null;
+  let set = fixedSet;
+  if(!set){
+    const west = t.match(/\b([A-Z]{3}) ?IT\b/);
+    const asia = t.match(/\b(CSV?\d{1,2}(?:\.\d)?[A-Z]?|SV\d{1,2}[A-Z]?|SM\d{1,2}[A-Z]?|S\d{1,2}[A-Z]?|M\d[A-Z]?)\b/i);
+    set = west ? west[1] : asia ? asia[1].toUpperCase() : "";
+  }
+  return {code: (set ? set + " " : "") + dig(n[1]) + "/" + dig(n[2]), full: !!set};
+}
+function band(bmp, x0, x1, invert){
+  const sx = bmp.width*x0, sw = bmp.width*(x1-x0), sy = bmp.height*0.80, sh = bmp.height*0.19;
+  const c = document.createElement("canvas"); c.width = 1600; c.height = Math.round(1600*sh/sw);
+  const g = c.getContext("2d"); g.filter = "grayscale(1) contrast(1.5)" + (invert ? " invert(1)" : "");
+  g.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+async function readCode(c){
+  const w = await getWorker(), bmp = await createImageBitmap(c.fronte);
+  const side = c.game === "One Piece" ? [0.45, 1] : [0, 0.6];
+  const passes = [[...side,false], [...side,true], [0,1,false], [0,1,true]];
+  const found = new Map();
+  for(const p of passes){
+    const r = parseCode((await w.recognize(band(bmp, ...p))).data.text, c.game, c.set);
+    if(!r) continue;
+    const f = found.get(r.code) || {...r, n:0}; f.n++; found.set(r.code, f);
+    if(f.n >= 2 && f.full) break;
+  }
+  const list = [...found.values()].sort((a,b) => (b.full - a.full) || (b.n - a.n));
+  const best = list[0];
+  if(!best) return {code:"", sure:false};
+  // sicuro solo se letto due volte uguale e senza un'altra lettura altrettanto frequente
+  return {code: best.code, sure: best.full && best.n >= 2 && !list.some(o => o !== best && o.full && o.n >= best.n)};
+}
+function enqueue(c){
+  queue = queue.then(async () => {
+    if(!cards.includes(c) || c.edited) return;
+    try {
+      const r = await readCode(c);
+      if(c.edited) return;
+      c.code = r.code; c.state = r.sure ? "ok" : "controllare";
+    } catch(e) { if(c.edited) return; c.state = "controllare"; c.error = "lettura non disponibile, controlla la connessione"; }
+    save(c); autoSend();
+  });
+}
+
+// ---------- invio a Google Drive ----------
+const toB64 = blob => new Promise((res,rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
+let sending = false;
+async function sendAll(){
+  if(sending) return;
+  const url = $("url").value.trim(), key = $("key").value;
+  if(!url.startsWith("https://script.google.com/") || !key){ say("Inserisci indirizzo dello script e chiave nel riquadro Google Drive."); return; }
+  sending = true;
+  let done = 0, c;
+  while((c = cards.find(x => x.state === "ok" && !x.sent))){
+    try {
+      const base = (c.code.replace(/[^A-Za-z0-9-]+/g,"-") || "SENZA-CODICE") + "_" + c.lang + "_" + day(c.id) + "_" + (c.id % 1000000);
+      const r = await fetch(url, {method:"POST", body: JSON.stringify({key, id:String(c.id), date:new Date(c.id).toISOString(),
+        game:c.game, lang:c.lang, code:c.code, base, fronte: await toB64(c.fronte), retro: await toB64(c.retro)})});
+      const j = await r.json();
+      if(!j.ok) throw new Error(j.error || "errore dello script");
+      c.sent = true; c.error = ""; save(c); done++;
+    } catch(e) { c.error = "invio fallito: " + e.message; save(c); break; }
+  }
+  sending = false;
+  if(done) say("Carte inviate a Drive: " + done);
+}
+function autoSend(){ if($("auto").checked && $("url").value && $("key").value) sendAll(); }
+$("send").onclick = sendAll;
+
+// ---------- impostazioni ----------
+const LANGS = {"One Piece":["EN","JP"], "Pokemon":["IT","JP","KR","CN"]};
+function langs(sel){
+  $("lang").textContent = "";
+  for(const l of LANGS[$("game").value]) $("lang").add(new Option(l, l));
+  if(sel) $("lang").value = sel;
+  $("set").style.display = $("game").value === "Pokemon" ? "" : "none";
+}
+const saved = (() => { try { return JSON.parse(localStorage.getItem("settings") || "{}"); } catch(e) { return {}; } })();
+if(saved.game) $("game").value = saved.game;
+langs(saved.lang);
+$("url").value = saved.url || ""; $("key").value = saved.key || ""; $("auto").checked = !!saved.auto;
+function keep(){ try { localStorage.setItem("settings", JSON.stringify({game:$("game").value, lang:$("lang").value, url:$("url").value.trim(), key:$("key").value, auto:$("auto").checked})); } catch(e) {} }
+$("game").onchange = () => { langs(); $("set").value = ""; keep(); };
+for(const id of ["lang","url","key","auto"]) $(id).onchange = keep;
+
+// ---------- ZIP senza compressione ----------
+const CRC = new Uint32Array(256).map((_,n) => { for(let k=0;k<8;k++) n = n&1 ? 0xEDB88320 ^ (n>>>1) : n>>>1; return n>>>0; });
+function crc32(d){ let c = ~0; for(let i=0;i<d.length;i++) c = CRC[(c ^ d[i]) & 255] ^ (c>>>8); return (~c)>>>0; }
+function makeZip(files){
+  const enc = new TextEncoder(), parts = [], central = [];
+  const now = new Date();
+  const time = now.getHours()<<11 | now.getMinutes()<<5 | now.getSeconds()>>1;
+  const date = (now.getFullYear()-1980)<<9 | (now.getMonth()+1)<<5 | now.getDate();
+  let offset = 0;
+  const head = (size, fields) => { const v = new DataView(new ArrayBuffer(size)); let p = 0; for(const [n,val] of fields){ n===2 ? v.setUint16(p,val,true) : v.setUint32(p,val,true); p+=n; } return new Uint8Array(v.buffer); };
+  for(const f of files){
+    const name = enc.encode(f.name), crc = crc32(f.data), n = f.data.length;
+    const common = [[2,20],[2,0x800],[2,0],[2,time],[2,date],[4,crc],[4,n],[4,n],[2,name.length],[2,0]];
+    parts.push(head(30, [[4,0x04034b50], ...common]), name, f.data);
+    central.push(head(46, [[4,0x02014b50],[2,20], ...common, [2,0],[2,0],[2,0],[4,0],[4,offset]]), name);
+    offset += 30 + name.length + n;
+  }
+  const csize = central.reduce((s,a) => s+a.length, 0);
+  const end = head(22, [[4,0x06054b50],[2,0],[2,0],[2,files.length],[2,files.length],[4,csize],[4,offset],[2,0]]);
+  return new Blob([...parts, ...central, end], {type:"application/zip"});
+}
+const pad = n => String(n).padStart(2,"0");
+function day(t){ const d = new Date(t); return "" + d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()); }
+$("zip").onclick = async () => {
+  say("Preparo l'archivio...");
+  const files = [], lines = ["numero;gioco;lingua;codice;stato;file_fronte;file_retro"];
+  for(let i=0;i<cards.length;i++){
+    const c = cards[i], code = c.code.trim().toUpperCase();
+    const safe = code.replace(/[^A-Z0-9-]+/g,"-") || "SENZA-CODICE";
+    const base = safe + "_" + day(c.id) + "_" + String(i+1).padStart(3,"0");
+    for(const s of ["fronte","retro"]) files.push({name: base+"_"+s+".jpg", data: new Uint8Array(await c[s].arrayBuffer())});
+    const q = v => '"' + (/^[=+\-@]/.test(v) ? "'" : "") + v.replace(/"/g,'""') + '"';
+    lines.push([i+1, c.game||"", c.lang||"", q(code), c.state === "ok" ? "pronto" : "da controllare", base+"_fronte.jpg", base+"_retro.jpg"].join(";"));
+  }
+  files.push({name:"elenco-carte-" + day(Date.now()) + ".csv", data: new TextEncoder().encode("﻿" + lines.join("\r\n"))});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(makeZip(files));
+  a.download = "carte-" + day(Date.now()) + ".zip"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  say("Archivio scaricato: controlla la cartella Download prima di svuotare l'elenco.");
+};
+
+openDb().then(d => {
+  db = d;
+  if(!db) return;
+  const r = db.transaction("cards").objectStore("cards").getAll();
+  r.onsuccess = () => { cards = r.result.concat(cards); render(); cards.filter(c => c.state === "lettura").forEach(enqueue); };
+});
+</script>
+</body>
+</html>
