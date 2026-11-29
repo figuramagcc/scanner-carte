@@ -62,6 +62,17 @@ jobs:
           printf '[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"it.figurama.scannercarte","sha256_cert_fingerprints":["%s"]}}]\n' "$FP" > out/assetlinks.json
           echo "Impronta della firma: $FP" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Metti l'APK nella pagina di download
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase
+          mkdir -p scarica
+          cp out/scanner-carte.apk scarica/scanner-carte.apk
+          git add scarica/scanner-carte.apk
+          git commit -m "APK versione ${{ github.run_number }} nella pagina di download" || echo "Nessuna modifica"
+          git push
+
       - name: Pubblica la versione
         uses: softprops/action-gh-release@v2
         with:
