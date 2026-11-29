@@ -6,6 +6,13 @@
 <title>Scarica Scanner carte</title>
 <link rel="icon" href="../icone/favicon-32.png">
 <link rel="apple-touch-icon" href="../icone/apple-touch-icon.png">
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Scanner carte">
+<script>
+  // Se la pagina è aperta dall'icona nella schermata Home, va direttamente all'app.
+  if (navigator.standalone === true || matchMedia("(display-mode: standalone)").matches) location.replace("../");
+</script>
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
