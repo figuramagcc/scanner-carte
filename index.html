@@ -2,853 +2,305 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Scanner carte Figurama</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Scanner carte</title>
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Scanner carte">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone/favicon-32.png">
+<link rel="apple-touch-icon" href="icone/apple-touch-icon.png">
 <style>
-*{box-sizing:border-box}
-body{margin:0;font-family:system-ui,sans-serif;background:#14161a;color:#eee;padding:12px}
-h1{font-size:18px;margin:0 0 8px}
-#wrap{position:relative;margin:0 auto;display:none;max-width:100%}
-video{width:100%;display:block;border-radius:8px}
-#guide{position:absolute;border:3px dashed #fff;border-radius:8px;pointer-events:none}
-#guide.ok{border:4px solid #35d07f}
-.zone{position:absolute;border:2px dashed rgba(255,210,0,.9);border-radius:4px;color:#ffd200;font-size:11px;line-height:1;padding:2px 3px;text-shadow:0 0 3px #000;display:flex}
-#zCode{align-items:flex-end;justify-content:flex-end;border-color:rgba(0,220,255,.9);color:#00dcff}
-#status{padding:10px;margin:8px 0;background:#232730;border-radius:8px;text-align:center;font-size:15px}
-button{font-size:15px;padding:12px;border:0;border-radius:8px;background:#3a4150;color:#fff;width:100%;margin-top:6px}
-button.main{background:#2563eb}
-button:disabled{opacity:.4}
-.row{display:flex;gap:6px}
-label{display:block;font-size:13px;margin-top:10px;color:#bbb}
-input[type=range]{width:100%}
-.card{display:flex;gap:8px;align-items:center;background:#232730;padding:8px;border-radius:8px;margin-top:6px}
-.card img{width:48px;height:67px;object-fit:cover;border-radius:4px}
-.card input{min-width:0;font-size:15px;padding:10px;border-radius:6px;border:1px solid #555;background:#14161a;color:#fff;text-transform:uppercase}
-.card button{width:auto;margin:0}
-select,.f input{width:100%;font-size:15px;padding:10px;border-radius:6px;border:1px solid #555;background:#14161a;color:#fff}
-.f{margin-bottom:6px}
-.card small{display:block;font-size:12px;margin-top:3px;color:#bbb}
-.card small.warn{color:#ffb020}
-.card .mid{flex:1;min-width:0}
-.card .mid input{width:100%}
-.card .nm{display:block;font-size:14px;margin-top:4px;color:#fff}
-.card .lg{width:auto;font-size:13px;padding:4px 6px;margin-top:4px;border-radius:6px;border:1px solid #555;background:#14161a;color:#fff}
-details{margin-top:12px;background:#1c1f26;border-radius:8px;padding:10px}
+:root{--bg:#f2f2f7;--card:#fff;--line:#e5e5ea;--txt:#000;--sub:#8e8e93;--ok:#34c759;--warn:#ff9500;--bad:#ff3b30;--r:14px;
+  --top:env(safe-area-inset-top,0px);--bot:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;font-size:16px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+input,select{font:inherit}
+.screen{display:none;min-height:100%;padding:calc(var(--top) + 8px) 0 calc(76px + var(--bot))}
+.screen.on{display:block}
+.big{font-size:34px;font-weight:700;letter-spacing:.2px;margin:12px 16px 2px}
+.subt{color:var(--sub);font-size:14px;margin:0 16px 14px}
+.group{background:var(--card);border-radius:var(--r);margin:0 16px 22px;overflow:hidden}
+.gt{color:var(--sub);font-size:13px;text-transform:uppercase;letter-spacing:.3px;margin:0 32px 6px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:48px;border-bottom:.5px solid var(--line);width:100%;text-align:left;background:var(--card)}
+.row:last-child{border-bottom:0}
+.row .grow{flex:1;min-width:0}
+.row .v{color:var(--sub);font-size:15px;text-align:right}
+.row .chev{color:#c7c7cc;font-size:20px;line-height:1}
+.row .t1{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t2{font-size:13px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.row .t2.warn{color:var(--warn)}
+.thumb{width:40px;height:56px;border-radius:5px;object-fit:cover;background:#ddd;flex:none}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;background:#c7c7cc}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.sent{background:#000}
+.primary{display:block;width:calc(100% - 32px);margin:0 16px 14px;background:#000;color:#fff;border-radius:var(--r);padding:15px;font-size:17px;font-weight:600;text-align:center}
+.secondary{display:block;width:calc(100% - 32px);margin:0 16px 14px;background:var(--card);border-radius:var(--r);padding:14px;font-size:16px;text-align:center}
+.primary:disabled{opacity:.35}
+.empty{text-align:center;color:var(--sub);padding:40px 30px;font-size:15px;line-height:1.5}
+.empty b{display:block;color:var(--txt);font-size:18px;margin-bottom:6px}
+.search{display:block;width:calc(100% - 32px);margin:0 16px 12px;border:0;border-radius:10px;background:#e3e3e8;padding:10px 12px;font-size:16px}
+.seg{display:flex;margin:0 16px 14px;background:#e3e3e8;border-radius:9px;padding:2px}
+.seg button{flex:1;padding:7px 0;border-radius:7px;font-size:14px}
+.seg button.on{background:#fff;font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.toggle{appearance:none;width:51px;height:31px;border-radius:16px;background:#e9e9eb;position:relative;transition:.2s;flex:none;margin:0}
+.toggle:checked{background:var(--ok)}
+.toggle::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.2);transition:.2s}
+.toggle:checked::after{left:22px}
+/* barra in basso */
+#tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:rgba(249,249,249,.94);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:.5px solid #c6c6c8;padding-bottom:var(--bot);z-index:20}
+#tabs button{flex:1;padding:7px 0 6px;font-size:10px;color:#999;display:flex;flex-direction:column;align-items:center;gap:2px;position:relative}
+#tabs button.on{color:#000}
+#tabs svg{width:26px;height:26px}
+#tabs .badge{position:absolute;top:3px;left:calc(50% + 6px);background:var(--bad);color:#fff;border-radius:9px;font-size:11px;min-width:18px;height:18px;line-height:18px;padding:0 5px;display:none}
+body.dark #tabs{background:rgba(0,0,0,.92);border-top-color:#222}
+body.dark #tabs button.on{color:#fff}
+/* scansione */
+#s-scan{background:#000;color:#fff;padding-left:0;padding-right:0}
+.scanbar{display:flex;align-items:center;gap:8px;padding:6px 14px 10px}
+.chip{appearance:none;background:#1c1c1e;color:#fff;border:0;border-radius:16px;padding:7px 12px;font-size:14px}
+.iconbtn{width:34px;height:34px;border-radius:50%;background:#1c1c1e;color:#fff;font-size:17px;font-weight:600;display:flex;align-items:center;justify-content:center}
+#viewer{position:relative;margin:0 auto;width:100%;max-width:min(520px,calc((100vh - 300px) * .5625));aspect-ratio:9/16;background:#0b0b0b;border-radius:12px;overflow:hidden}
+#video{width:100%;height:100%;display:block;object-fit:contain}
+#guide{position:absolute;display:none;border:2px solid rgba(255,255,255,.9);border-radius:10px;pointer-events:none;transition:border-color .2s}
+#guide.ok{border-color:var(--ok)}
+.zone{position:absolute;border:1.5px dashed rgba(255,255,255,.75);border-radius:5px;font-size:10px;color:rgba(255,255,255,.85);padding:2px 4px;display:flex}
+#zCode{align-items:flex-end;justify-content:flex-end}
+#camOverlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:rgba(0,0,0,.6)}
+#camOverlay p{margin:0;font-size:15px;line-height:1.5;color:#ddd;max-width:300px}
+.whitebtn{background:#fff;color:#000;border-radius:22px;padding:12px 22px;font-size:16px;font-weight:600}
+#status{text-align:center;font-size:15px;min-height:22px;margin:12px 16px 2px}
+#status2{text-align:center;font-size:13px;color:#8e8e93;min-height:18px;margin:0 16px}
+.shutterbar{display:flex;align-items:center;justify-content:space-between;padding:14px 34px 6px}
+#lastThumb{width:44px;height:60px;border-radius:6px;background:#1c1c1e;object-fit:cover;border:1px solid #333}
+#shutter{width:76px;height:76px;border-radius:50%;border:4px solid #fff;display:flex;align-items:center;justify-content:center}
+#shutter span{width:62px;height:62px;border-radius:50%;background:#fff;transition:transform .1s}
+#shutter:active span{transform:scale(.9)}
+#shutter.back span{background:var(--ok)}
+#shutter:disabled{opacity:.35}
+#sideLbl{width:44px;text-align:center;font-size:12px;color:#aaa;line-height:1.3}
+#cancelSide{display:block;margin:4px auto 0;color:#ff453a;font-size:14px;visibility:hidden}
+/* foglio carta */
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:40;display:none;align-items:flex-end}
+.sheet.on{display:flex}
+.panel{background:var(--bg);width:100%;max-height:92%;overflow:auto;border-radius:14px 14px 0 0;padding:0 0 calc(20px + var(--bot))}
+.panelbar{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;position:sticky;top:0;background:var(--bg);z-index:1}
+.panelbar b{font-size:17px}
+.link{color:#007aff;font-size:17px}
+.photos{display:flex;gap:10px;justify-content:center;padding:4px 16px 6px}
+.photos figure{margin:0;text-align:center;flex:1;max-width:170px}
+.photos img{width:100%;border-radius:8px;background:#ddd;aspect-ratio:63/88;object-fit:cover}
+.photos figcaption{font-size:12px;color:var(--sub);margin-top:4px}
+.row input.inline{border:0;text-align:right;font-size:16px;flex:1;min-width:0;background:transparent;text-transform:uppercase}
+.row select.inline{border:0;background:transparent;font-size:16px;color:var(--sub);text-align:right}
+/* pagine intere (aiuto, guida) */
+.page{position:fixed;inset:0;background:var(--bg);z-index:50;overflow:auto;display:none;padding:calc(var(--top) + 6px) 0 calc(30px + var(--bot))}
+.page.on{display:block}
+.back{color:#007aff;font-size:17px;padding:8px 16px}
+details.help{background:var(--card);border-radius:var(--r);margin:0 16px 10px;padding:0 16px}
+details.help summary{padding:14px 0;font-size:16px;font-weight:600;list-style:none;display:flex;justify-content:space-between}
+details.help summary::after{content:"›";color:#c7c7cc;font-size:22px;transform:rotate(90deg);transition:.2s}
+details.help[open] summary::after{transform:rotate(270deg)}
+details.help div{padding:0 0 14px;color:#333;line-height:1.55;font-size:15px}
+details.help ol,details.help ul{padding-left:20px;margin:6px 0}
+#onboard{background:#fff;text-align:center}
+#onboard .step{display:none;padding:40px 28px}
+#onboard .step.on{display:block}
+#onboard h1{font-size:28px;margin:22px 0 10px}
+#onboard p{color:#555;line-height:1.55;font-size:16px}
+#onboard ul{text-align:left;color:#333;line-height:1.7;padding-left:22px}
+#onboard .secondary{background:#f2f2f7}
+#toast{position:fixed;left:50%;bottom:calc(92px + var(--bot));transform:translateX(-50%);background:rgba(0,0,0,.85);color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:60;display:none;max-width:90%;text-align:center}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 </head>
-<body>
-<h1>Scanner carte Figurama</h1>
-<div class="row f"><select id="game"><option>One Piece</option><option>Pokemon</option></select><select id="lang"></select></div>
-<div class="f"><input id="set" placeholder="Sigla set Pokemon (facoltativa, se il lotto e dello stesso set)" autocapitalize="characters"></div>
-<div id="wrap"><video id="video" playsinline muted></video><div id="guide"><div class="zone" id="zName">nome</div><div class="zone" id="zCode">codice</div></div></div>
-<div id="status">Fissa il telefono sul supporto, poi avvia la fotocamera.</div>
-<button id="shot" class="main" style="display:none;font-size:20px;padding:20px">SCATTA FRONTE</button>
-<label style="margin-top:4px"><input id="manual" type="checkbox"> Scatto con tasti: premi SCATTA FRONTE, giri la carta, premi SCATTA RETRO (non serve il campione di retro)</label>
-<button id="start" class="main">1. Avvia fotocamera</button>
-<button id="bg" disabled>2. Registra il tappetino vuoto</button>
-<button id="back" disabled>3. Registra un campione di retro (uno per gioco)</button>
-<button id="run" class="main" disabled>4. Avvia scansione</button>
-<div class="row"><button id="discard">Scarta carta in corso</button><button id="clearBacks">Cancella campioni retro</button></div>
-<label>Sensibilità rilevamento carta, % di cornice coperta (più basso = più sensibile): <span id="vp"></span><input id="pres" type="range" min="5" max="60" value="25"></label>
-<h1 style="margin-top:16px">Carte acquisite: <span id="count">0</span></h1>
-<div id="list"></div>
-<button id="send" class="main" disabled>Invia a Drive le carte pronte</button>
-<details><summary>Collegamento a Google Drive</summary>
-<div class="f"><label>Indirizzo dello script (termina con /exec)<input id="url" type="url"></label></div>
-<div class="f"><label>Chiave scelta nello script<input id="key" type="password"></label></div>
-<label><input id="auto" type="checkbox"> Invia da solo le carte con codice letto con sicurezza</label>
-</details>
-<button id="zip" disabled>Scarica foto e CSV (ZIP)</button>
-<button id="wipe">Svuota elenco</button>
-<script>
-"use strict";
-const $ = id => document.getElementById(id);
-const video = $("video"), guide = $("guide");
-const W = 42, H = 59;                       // griglia di analisi, proporzione carta 63x88
-const STABLE_FRAMES = 5, TICK = 150;
-let STABLE_DIFF = 5;                        // quanto può cambiare l'immagine ferma: misurato col tappetino
-const small = document.createElement("canvas"); small.width = W; small.height = H;
-const sctx = small.getContext("2d", {willReadFrequently:true});
-let roi, background = null, backs = [], running = false, prev = null, stable = 0;
-let lastShot = null, lastScore = null, orient = null, pending = [], cards = [], busy = false, audio = null, db = null;
+<body class="dark">
 
-try { backs = JSON.parse(localStorage.getItem("backs") || "[]").map(a => Uint8ClampedArray.from(a)); } catch(e) {}
+<!-- ===== SCANSIONA ===== -->
+<section class="screen on" id="s-scan">
+  <div class="scanbar">
+    <select class="chip" id="game"><option>One Piece</option><option>Pokemon</option></select>
+    <select class="chip" id="lang"></select>
+    <span style="flex:1"></span>
+    <button class="iconbtn" data-help="scan" aria-label="Aiuto">?</button>
+  </div>
+  <div id="viewer">
+    <video id="video" playsinline muted></video>
+    <div id="guide"><div class="zone" id="zName">nome</div><div class="zone" id="zCode">codice</div></div>
+    <div id="camOverlay">
+      <p id="camMsg">Appoggia il telefono sul supporto, sopra il tappetino.</p>
+      <button class="whitebtn" id="camBtn">Avvia fotocamera</button>
+    </div>
+  </div>
+  <div id="status"></div>
+  <div id="status2"></div>
+  <div class="shutterbar">
+    <img id="lastThumb" alt="">
+    <button id="shutter" aria-label="Scatta" disabled><span></span></button>
+    <div id="sideLbl">FRONTE<br>1 di 2</div>
+  </div>
+  <button id="cancelSide">Annulla fronte</button>
+</section>
 
-function say(t){ $("status").textContent = t; }
+<!-- ===== DA CONTROLLARE ===== -->
+<section class="screen" id="s-check">
+  <div style="display:flex;justify-content:flex-end;padding:0 16px"><button class="iconbtn" style="background:#e3e3e8;color:#000" data-help="check" aria-label="Aiuto">?</button></div>
+  <div class="big">Da controllare</div>
+  <p class="subt" id="checkSub"></p>
+  <div id="checkList"></div>
+  <button class="primary" id="sendBtn">Invia</button>
+</section>
 
-// ---------- archivio locale ----------
-function openDb(){
-  return new Promise(res => {
-    try {
-      const r = indexedDB.open("scanner-carte", 1);
-      r.onupgradeneeded = () => r.result.createObjectStore("cards", {keyPath:"id"});
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => res(null);
-    } catch(e) { res(null); }
-  });
-}
-function store(op, arg){
-  if(!db) return;
-  const s = db.transaction("cards","readwrite").objectStore("cards");
-  s[op](arg);
-}
+<!-- ===== ARCHIVIO ===== -->
+<section class="screen" id="s-arch">
+  <div class="big">Archivio</div>
+  <p class="subt" id="archSub"></p>
+  <input class="search" id="search" type="search" placeholder="Cerca per nome o codice">
+  <div class="seg" id="archSeg"><button data-f="all" class="on">Tutte</button><button data-f="todo">Da inviare</button><button data-f="sent">Inviate</button></div>
+  <div id="archList"></div>
+  <button class="secondary" id="zipBtn">Esporta foto e CSV (ZIP)</button>
+  <button class="secondary" id="clearSent" style="color:var(--bad)">Togli dal telefono le carte inviate</button>
+</section>
 
-// ---------- analisi immagine ----------
-function sample(){
-  sctx.drawImage(video, roi.x, roi.y, roi.w, roi.h, 0, 0, W, H);
-  return sctx.getImageData(0,0,W,H).data;
-}
-function diff(a,b){
-  let s = 0;
-  for(let i=0;i<a.length;i+=4) s += Math.abs(a[i]-b[i]) + Math.abs(a[i+1]-b[i+1]) + Math.abs(a[i+2]-b[i+2]);
-  return s / (W*H*3);
-}
-// differenza minima perché un punto conti come "carta": misurata sul tappetino vuoto (pulsante 2),
-// così su un tappetino scuro anche una carta scura (retro One Piece) si distingue
-let PIX = 60;
-function calibrate(frames){
-  const n = frames.length, mean = new Uint8ClampedArray(frames[0].length), d = [];
-  for(let i=0;i<mean.length;i++){ let s = 0; for(const f of frames) s += f[i]; mean[i] = Math.round(s / n); }
-  for(const f of frames) for(let i=0;i<f.length;i+=4) d.push(Math.abs(f[i]-mean[i]) + Math.abs(f[i+1]-mean[i+1]) + Math.abs(f[i+2]-mean[i+2]));
-  d.sort((x,y) => x - y);
-  PIX = Math.max(20, Math.min(60, d[Math.floor(d.length*0.995)] + 8));
-  // tremolio tra due fotogrammi consecutivi a immagine ferma (più alto al buio o su fondo scuro)
-  let fd = 0; for(let k=1;k<n;k++) fd = Math.max(fd, diff(frames[k], frames[k-1]));
-  STABLE_DIFF = Math.max(5, Math.min(20, fd * 1.5 + 1));
-  return mean;
-}
-// percentuale della cornice diversa dal riferimento: non dipende dai colori della carta
-function coverage(a,b){
-  let k = 0;
-  for(let i=0;i<a.length;i+=4) if(Math.abs(a[i]-b[i]) + Math.abs(a[i+1]-b[i+1]) + Math.abs(a[i+2]-b[i+2]) > PIX) k++;
-  return k * 100 / (W*H);
-}
-// correlazione normalizzata con piccoli spostamenti, dritta e capovolta.
-// Conta solo i punti dove nel campione c'è la carta: il tappetino renderebbe simili fronte e retro.
-// Ogni colore è confrontato a parte (disegno), poi il punteggio cala se il colore medio è diverso.
-function correlation(img, tpl, dx, dy, flip){
-  let n=0; const sa=[0,0,0], sb=[0,0,0], saa=[0,0,0], sbb=[0,0,0], sab=[0,0,0];
-  for(let y=4;y<H-4;y++) for(let x=4;x<W-4;x++){
-    const i = ((y+dy)*W + (x+dx))*4;
-    const j = (flip ? (H-1-y)*W + (W-1-x) : y*W + x)*4;
-    if(background && Math.abs(tpl[j]-background[j]) + Math.abs(tpl[j+1]-background[j+1]) + Math.abs(tpl[j+2]-background[j+2]) < PIX*0.75) continue;
-    n++;
-    for(let c=0;c<3;c++){
-      const a = img[i+c], b = tpl[j+c];
-      sa[c]+=a; sb[c]+=b; saa[c]+=a*a; sbb[c]+=b*b; sab[c]+=a*b;
-    }
-  }
-  if(n < 20) return 0;
-  let cov=0, va=0, vb=0, dist=0;
-  for(let c=0;c<3;c++){ cov += sab[c] - sa[c]*sb[c]/n; va += saa[c] - sa[c]*sa[c]/n; vb += sbb[c] - sb[c]*sb[c]/n; }
-  // tinta media (proporzioni tra rosso, verde e blu): non cambia se la fotocamera schiarisce o scurisce
-  const ta = sa.reduce((s,v) => s + v + 10*n, 0), tb = sb.reduce((s,v) => s + v + 10*n, 0);
-  for(let c=0;c<3;c++) dist += Math.abs((sa[c] + 10*n)/ta - (sb[c] + 10*n)/tb);
-  const den = Math.sqrt(va*vb);
-  const r = den > 0 ? cov/den : 0;
-  return r * Math.max(0, 1 - dist*2.5);
-}
-function backScore(img){
-  let best = 0;
-  for(const t of backs) for(const flip of [false,true])
-    for(let dy=-4;dy<=4;dy++) for(let dx=-4;dx<=4;dx++)
-      best = Math.max(best, correlation(img,t,dx,dy,flip));
-  return best;
-}
+<!-- ===== IMPOSTAZIONI ===== -->
+<section class="screen" id="s-set">
+  <div class="big">Impostazioni</div>
+  <p class="subt">&nbsp;</p>
+  <div class="group"><button class="row" data-help="all"><span class="grow">Aiuto e guida</span><span class="chev">›</span></button></div>
+  <div class="gt">Google Drive</div>
+  <div class="group">
+    <div class="row"><span class="grow"><div class="t1" id="gState">Non collegato</div><div class="t2" id="gWho"></div></span></div>
+    <button class="row" id="gBtn"><span class="grow" style="color:#007aff">Collega Google Drive</span></button>
+    <button class="row" id="openSheet"><span class="grow">Apri il foglio</span><span class="chev">›</span></button>
+    <button class="row" id="openFolder"><span class="grow">Apri la cartella delle foto</span><span class="chev">›</span></button>
+    <label class="row"><span class="grow">Invio automatico<div class="t2">Invia da sola le carte pronte</div></span><input type="checkbox" class="toggle" id="autoSend"></label>
+  </div>
+  <div class="gt">Scansione</div>
+  <div class="group">
+    <label class="row"><span class="grow">Lotto<div class="t2">Es. "Acquisto Mario" o "Box OP13"</div></span><input class="inline" id="lotto" placeholder="Nessuno" style="text-transform:none;color:var(--sub)"></label>
+    <div class="row"><span class="grow">Margine del ritaglio</span><select class="inline" id="margin"><option value="1">1 mm</option><option value="2">2 mm</option><option value="3">3 mm</option><option value="4">4 mm</option><option value="5">5 mm</option></select></div>
+    <button class="row" id="remat"><span class="grow">Rimisura il tappetino</span><span class="chev">›</span></button>
+  </div>
+  <div class="gt">Informazioni</div>
+  <div class="group">
+    <a class="row" href="privacy.html" style="color:inherit;text-decoration:none"><span class="grow">Privacy</span><span class="chev">›</span></a>
+    <a class="row" href="termini.html" style="color:inherit;text-decoration:none"><span class="grow">Termini di utilizzo</span><span class="chev">›</span></a>
+    <div class="row"><span class="grow">Versione</span><span class="v">2.0</span></div>
+  </div>
+</section>
 
-// ---------- scatto ----------
-// ---------- ritaglio sui bordi della carta ----------
-const MARGIN_MM = 3;                         // millimetri lasciati attorno alla carta (88 mm = lato lungo)
-const DW = 240;                              // risoluzione usata per trovare i bordi
-let bgHi = null;
-// zona di ricerca: la guida allargata del 15%, dentro l'inquadratura
-function area(sw, sh){
-  const e = 0.15, x = Math.max(0, roi.x - roi.w*e), y = Math.max(0, roi.y - roi.h*e);
-  return {x, y, w: Math.min(sw - x, roi.w*(1+2*e)), h: Math.min(sh - y, roi.h*(1+2*e))};
-}
-function grab(src, A){
-  const c = document.createElement("canvas"); c.width = DW; c.height = Math.round(DW*A.h/A.w);
-  const g = c.getContext("2d", {willReadFrequently:true});
-  g.drawImage(src, A.x, A.y, A.w, A.h, 0, 0, c.width, c.height);
-  return g.getImageData(0, 0, c.width, c.height);
-}
-// rettangolo della carta in pixel della fotocamera, o null se non lo trova con sicurezza
-function cardBox(src, sw, sh){
-  if(!bgHi) return null;
-  const A = area(sw, sh), cur = grab(src, A);
-  if(cur.width !== bgHi.width || cur.height !== bgHi.height) return null;
-  const w = cur.width, h = cur.height, a = cur.data, b = bgHi.data;
-  const rows = new Uint32Array(h), cols = new Uint32Array(w);
-  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
-    const i = (y*w + x)*4;
-    if(Math.abs(a[i]-b[i]) + Math.abs(a[i+1]-b[i+1]) + Math.abs(a[i+2]-b[i+2]) > PIX){ rows[y]++; cols[x]++; }
-  }
-  // parte dalla riga/colonna più piena e si allarga finché c'è carta (soglia bassa per gli angoli
-  // di una carta storta; tollera 3 righe vuote, ignora il rumore lontano dalla carta)
-  const edge = (arr) => {
-    const max = Math.max(...arr), t = Math.max(2, max * 0.04), p = arr.indexOf(max);
-    let s = p, e = p;
-    for(let i = p, gap = 0; i >= 0 && gap <= 3; i--){ if(arr[i] > t){ s = i; gap = 0; } else gap++; }
-    for(let i = p, gap = 0; i < arr.length && gap <= 3; i++){ if(arr[i] > t){ e = i; gap = 0; } else gap++; }
-    return [s, e];
-  };
-  const [y0, y1] = edge(rows), [x0, x1] = edge(cols);
-  if(x1 - x0 < w*0.2 || y1 - y0 < h*0.2) return null;
-  const sx = A.w / w, sy = A.h / h;
-  let bx = A.x + x0*sx, by = A.y + y0*sy, bw = (x1 - x0 + 1)*sx, bh = (y1 - y0 + 1)*sy;
-  // proporzioni impossibili per una carta (anche storta), o rettangolo che riempie tutta la zona:
-  // di solito è il tappetino che ha cambiato luce, meglio il ritaglio sulla guida
-  const raw = Math.max(bw, bh) / Math.min(bw, bh);
-  if(raw > 1.397*1.25 || raw < 1.397/1.25 || (y1 - y0) > h*0.95 || (x1 - x0) > w*0.95) return null;
-  // se un lato è più corto della proporzione 63x88 (bordo dello stesso colore del tappetino), lo allarga
-  const portrait = bh >= bw, need = portrait ? bh*63/88 : bh*88/63;
-  if(portrait && bw < need){ bx -= (need - bw)/2; bw = need; }
-  if(!portrait && bh < bw*63/88){ const n = bw*63/88; by -= (n - bh)/2; bh = n; }
-  return {x: bx, y: by, w: bw, h: bh};
-}
-function cropRect(src, sw, sh){
-  const box = cardBox(src, sw, sh);
-  if(!box){                                  // non trovata: ritaglio sulla guida come prima
-    const m = 0.04, x = Math.max(0, roi.x - roi.w*m), y = Math.max(0, roi.y - roi.h*m);
-    return {x, y, w: Math.min(sw - x, roi.w*(1+2*m)), h: Math.min(sh - y, roi.h*(1+2*m)), found: false};
-  }
-  const m = Math.max(box.w, box.h) * MARGIN_MM / 88;
-  const x = Math.max(0, box.x - m), y = Math.max(0, box.y - m);
-  return {x, y, w: Math.min(sw - x, box.w + 2*m), h: Math.min(sh - y, box.h + 2*m), found: true};
-}
-function photo(){
-  const r = cropRect(video, video.videoWidth, video.videoHeight);
-  const c = document.createElement("canvas"); c.width = Math.round(r.w); c.height = Math.round(r.h);
-  c.getContext("2d").drawImage(video, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
-  return new Promise((res,rej) => c.toBlob(b => b ? res(b) : rej(new Error("foto non riuscita")), "image/jpeg", 0.92));
-}
-function beep(freq, times){
-  try {
-    for(let i=0;i<times;i++){
-      const o = audio.createOscillator(), g = audio.createGain();
-      o.frequency.value = freq; g.gain.value = 0.2; o.connect(g); g.connect(audio.destination);
-      o.start(audio.currentTime + i*0.18); o.stop(audio.currentTime + i*0.18 + 0.12);
-    }
-    if(navigator.vibrate) navigator.vibrate(times>1 ? [80,60,80] : 80);
-  } catch(e) {}
-}
+<!-- ===== BARRA IN BASSO ===== -->
+<nav id="tabs">
+  <button data-tab="scan" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><rect x="9.5" y="8.5" width="5" height="7" rx="1" fill="currentColor"/></svg>Scansiona</button>
+  <button data-tab="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.2v.3" stroke-linecap="round"/></svg>Controlla<span class="badge" id="badge"></span></button>
+  <button data-tab="arch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="4" width="11" height="15" rx="2"/><path d="M9 21h9a2 2 0 0 0 2-2V8"/></svg>Archivio</button>
+  <button data-tab="set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" stroke-linecap="round"/></svg>Impostazioni</button>
+</nav>
 
-// ---------- modalità con tasti: SCATTA FRONTE, poi SCATTA RETRO ----------
-let waitingBack = false;
-const manual = () => $("manual").checked;
-function showShot(){
-  const b = $("shot");
-  b.style.display = running && manual() ? "" : "none";
-  b.textContent = waitingBack ? "SCATTA RETRO" : "SCATTA FRONTE";
-  b.style.background = waitingBack ? "#16a34a" : "#2563eb";
-}
-$("shot").onclick = async () => {
-  if(busy || !running) return;
-  busy = true;
-  try {
-    const side = waitingBack ? "RETRO" : "FRONTE";
-    say("Metto a fuoco...");
-    await focusForShot();                                 // fuoco sul codice; intanto il telefono smette di muoversi dopo il tocco
-    const img = sample();
-    if(coverage(img, background) <= +$("pres").value){ say("Non vedo la carta nella cornice: sistemala e premi di nuovo SCATTA " + side + "."); await backToContinuous(); return; }
-    const blob = await photo();
-    await backToContinuous();
-    if(!waitingBack){
-      pending = [{blob}]; waitingBack = true; beep(800, 1);
-      say("FRONTE acquisito. Gira la carta e premi SCATTA RETRO.");
-    } else {
-      const card = {id: Date.now(), code:"", state:"lettura", sent:false, game:$("game").value, lang:$("lang").value,
-        set:$("set").value.trim().toUpperCase(), fronte: pending[0].blob, retro: blob};
-      pending = []; waitingBack = false;
-      cards.push(card); store("put", card); addRow(card); counts(); enqueue(card);
-      beep(1200, 2); say("Carta completa. Appoggia il FRONTE della prossima e premi SCATTA FRONTE.");
-    }
-  } catch(e) { say("Errore: " + e.message); }
-  finally { busy = false; showShot(); }
-};
+<!-- ===== SCHEDA CARTA ===== -->
+<div class="sheet" id="cardSheet">
+  <div class="panel">
+    <div class="panelbar"><button class="link" id="csClose">Chiudi</button><b>Carta</b><button class="link" id="csSave" style="font-weight:600">Conferma</button></div>
+    <div class="photos">
+      <figure><img id="csF" alt="Fronte"><figcaption>Fronte</figcaption></figure>
+      <figure><img id="csR" alt="Retro"><figcaption>Retro</figcaption></figure>
+    </div>
+    <p style="text-align:center;margin:4px 0 14px"><button class="link" id="csSwap" style="font-size:15px">⇄ Scambia fronte e retro</button></p>
+    <p class="subt" id="csMsg" style="text-align:center;color:var(--warn)"></p>
+    <div class="group">
+      <label class="row"><span>Codice</span><input class="inline" id="csCode" placeholder="OP13-066"></label>
+      <div class="row"><span class="grow">Lingua</span><select class="inline" id="csLang"></select></div>
+      <div class="row"><span class="grow">Nome</span><span class="v" id="csName">–</span></div>
+      <div class="row"><span class="grow">Set</span><span class="v" id="csSet">–</span></div>
+      <div class="row"><span class="grow">Numero</span><span class="v" id="csNum">–</span></div>
+      <div class="row"><span class="grow">Rarità</span><span class="v" id="csRar">–</span></div>
+    </div>
+    <button class="primary" id="csOk">Conferma carta</button>
+    <button class="secondary" id="csDel" style="color:var(--bad)">Elimina carta</button>
+  </div>
+</div>
 
-// Ogni carta = due foto. Il retro è quella delle due più simile al campione di retro:
-// il confronto relativo regge anche quando luce ed esposizione cambiano da una carta all'altra.
-async function capture(img, score){
-  pending.push({blob: await photo(), score});
-  lastShot = new Uint8ClampedArray(img); lastScore = score;
-  const pct = s => Math.round(s*100) + "%";
-  if(pending.length < 2){
-    beep(800, 1);
-    say("Primo lato acquisito (somiglianza retro " + pct(score) + "). Ora gira la carta.");
-    return;
-  }
-  const [a, b] = pending; pending = [];
-  const retro = b.score > a.score ? b : a, fronte = retro === a ? b : a;
-  const unsure = Math.abs(a.score - b.score) < 0.08;
-  const card = {id: Date.now(), code:"", state:"lettura", sent:false, game:$("game").value, lang:$("lang").value,
-    set:$("set").value.trim().toUpperCase(), fronte: fronte.blob, retro: retro.blob, unsure};
-  cards.push(card); store("put", card); addRow(card); counts(); enqueue(card);
-  beep(unsure ? 300 : 1200, 2);
-  say("Carta completa (retro " + pct(retro.score) + ", fronte " + pct(fronte.score) + ")" + (unsure ? " - ATTENZIONE: fronte e retro incerti" : "") + ". Toglila e appoggia la prossima.");
-}
+<!-- ===== AIUTO ===== -->
+<div class="page" id="help">
+  <button class="back" id="helpBack">‹ Indietro</button>
+  <div class="big">Aiuto</div>
+  <p class="subt">Tutto quello che serve per usare l'app.</p>
+  <details class="help" data-h="how"><summary>Come funziona</summary><div>
+    <ol><li>Appoggi la carta sul tappetino e premi il pulsante di scatto per il <b>fronte</b>.</li>
+    <li>Giri la carta e premi di nuovo per il <b>retro</b>.</li>
+    <li>L'app legge da sola <b>codice, nome, set, rarità e lingua</b>, mentre tu passi alla carta successiva.</li>
+    <li>Le carte con un dubbio finiscono in <b>Controlla</b>: le sistemi con un tocco.</li>
+    <li>Le carte pronte vanno nel <b>tuo Google Drive</b>: foto in una cartella e un foglio con l'elenco.</li></ol></div></details>
+  <details class="help" data-h="setup"><summary>Preparare la postazione</summary><div>
+    <ul><li>Fissa il telefono su un <b>supporto</b>, fermo, con la fotocamera verso il basso.</li>
+    <li>Tienilo ad almeno <b>10–15 cm</b> dalla carta, altrimenti non mette a fuoco.</li>
+    <li>Usa un <b>tappetino in tinta unita</b>, di colore diverso dai bordi delle carte (grigio scuro, blu o verde vanno bene).</li>
+    <li>Luce <b>morbida e laterale</b>: evita la lampada dritta sopra le carte lucide, crea riflessi.</li>
+    <li>All'inizio di ogni sessione l'app ti chiede di <b>misurare il tappetino vuoto</b>: serve per riconoscere la carta e ritagliarla con 3 mm di margine.</li></ul></div></details>
+  <details class="help" data-h="scan"><summary>Scansionare una carta</summary><div>
+    <ul><li>Metti la carta dentro la <b>cornice bianca</b>: il nome nel riquadro "nome", il codice nel riquadro "codice". Non serve precisione.</li>
+    <li>Quando la cornice diventa <b>verde</b> la carta è ferma: premi il pulsante bianco.</li>
+    <li>Un bip = fronte acquisito. Il pulsante diventa <b>verde</b>: gira la carta e premi ancora.</li>
+    <li>Due bip = carta completa. Sotto compare la miniatura dell'ultima carta.</li>
+    <li>In alto scegli il <b>gioco</b> e la <b>lingua</b> ("Lingua automatica" la riconosce da sola).</li>
+    <li>Hai sbagliato lato? Tocca <b>Annulla fronte</b>.</li></ul></div></details>
+  <details class="help" data-h="check"><summary>Correggere le carte da controllare</summary><div>
+    <ul><li><b>Codice non letto</b>: scrivi il codice stampato sulla carta (es. OP13-066 o MEW 025/165) e premi Conferma: l'app cerca il nome.</li>
+    <li><b>Nome non confermato</b>: il nome trovato non coincide con quello stampato. Guarda la foto: se è giusto premi Conferma, altrimenti correggi il codice.</li>
+    <li><b>Lingua da controllare</b>: scegli la lingua giusta e conferma.</li>
+    <li><b>Fronte e retro scambiati</b>: tocca ⇄ Scambia.</li>
+    <li>La <b>✔</b> accanto al nome vuol dire che il nome stampato sulla carta coincide con quello trovato.</li></ul></div></details>
+  <details class="help" data-h="drive"><summary>Collegare Google Drive</summary><div>
+    <ol><li>Vai in <b>Impostazioni → Collega Google Drive</b>.</li>
+    <li>Scegli il tuo account Google e tocca <b>Consenti</b>.</li>
+    <li>Fatto: nel tuo Drive compaiono la cartella <b>Scanner carte</b> e il foglio <b>Scanner carte - elenco</b>.</li></ol>
+    <p>L'app può vedere <b>solo i file che crea lei</b>, non il resto del tuo Drive. Puoi togliere l'accesso quando vuoi da myaccount.google.com/permissions.</p>
+    <p>Se usi l'app su più telefoni con lo stesso account, le carte finiscono nella stessa cartella e nello stesso foglio.</p></div></details>
+  <details class="help" data-h="sheet"><summary>Il foglio di calcolo</summary><div>
+    <p>Ogni carta inviata è una riga del foglio <b>Scanner carte - elenco</b>:</p>
+    <ul><li><b>data</b> e <b>lotto</b> (il lotto si imposta in Impostazioni)</li>
+    <li><b>gioco</b>, <b>lingua</b>, <b>codice</b></li>
+    <li><b>nome</b>, <b>set</b>, <b>numero</b>, <b>rarità</b></li>
+    <li><b>foto fronte</b> e <b>foto retro</b>: link diretti alle immagini, apribili da chiunque abbia il link. Così importando il foglio in un negozio online o in un gestionale le foto vengono prese da sole.</li></ul>
+    <p>Per esportare: nel foglio <b>File → Scarica → CSV</b>. Non cambiare nomi e ordine delle colonne: l'app scrive sempre nello stesso ordine.</p></div></details>
+  <details class="help" data-h="install"><summary>Installare l'app sul telefono</summary><div>
+    <p><b>Android (Chrome o Brave)</b>: menu ⋮ → <b>Installa app</b> (o "Aggiungi a schermata Home").</p>
+    <p><b>iPhone</b>: apri in <b>Safari</b> → pulsante Condividi → <b>Aggiungi alla schermata Home</b>.</p>
+    <p>Gli aggiornamenti arrivano da soli alla riapertura.</p></div></details>
+  <details class="help" data-h="faq"><summary>Problemi frequenti</summary><div>
+    <ul><li><b>La fotocamera non parte</b>: consenti l'accesso alla fotocamera nelle impostazioni del browser per questo sito.</li>
+    <li><b>"Non vedo la carta"</b>: rimisura il tappetino (Impostazioni) con il tappetino vuoto e il telefono fermo.</li>
+    <li><b>Il codice non viene letto</b>: alza un po' il telefono, togli i riflessi e metti il codice nel suo riquadro.</li>
+    <li><b>Brave</b>: tocca l'icona del leone e disattiva gli Scudi per questo sito, altrimenti la lettura peggiora.</li>
+    <li><b>Invio non riuscito</b>: controlla la connessione e premi di nuovo Invia. Se serve, scollega e ricollega Google Drive.</li></ul></div></details>
+</div>
 
-async function tick(){
-  if(!running) return;
-  if(!busy){
-    busy = true;
-    try {
-      const img = sample();
-      const present = coverage(img, background) > +$("pres").value;
-      stable = prev && diff(img, prev) < STABLE_DIFF ? stable+1 : 0;
-      prev = new Uint8ClampedArray(img);
-      autoFocusCard(present, stable >= 2);
-      if(!present && stable >= 2){ lastShot = null; lastScore = null; }   // carta tolta: pronto per il lato/carta successivo
-      let changed = !lastShot || coverage(img, lastShot) > +$("pres").value;
-      let score = null;
-      if(present && stable >= STABLE_FRAMES && !manual()){
-        score = backScore(img);
-        // carta girata sul posto: l'immagine cambia poco, ma la somiglianza al retro cambia molto
-        if(!changed && lastScore !== null && Math.abs(score - lastScore) > 0.15) changed = true;
-      }
-      if(manual()){
-        // modalità con tasti: niente scatti automatici, la cornice diventa verde quando la carta è ferma
-        guide.classList.toggle("ok", present && stable >= 2);
-      } else {
-        guide.classList.toggle("ok", present && !changed);
-        if(present && changed && score !== null){ stable = 0; await capture(img, score); }
-      }
-    } catch(e) { say("Errore: " + e.message); }
-    busy = false;
-  }
-  setTimeout(tick, TICK);
-}
+<!-- ===== GUIDA INIZIALE ===== -->
+<div class="page" id="onboard">
+  <div class="step on" data-s="1">
+    <svg width="96" height="96" viewBox="0 0 120 120"><rect width="120" height="120" rx="27" fill="#000"/><circle cx="60" cy="60" r="38" fill="none" stroke="#fff" stroke-width="6"/><rect x="47" y="41" width="26" height="38" rx="4" fill="#fff"/></svg>
+    <h1>Scanner carte</h1>
+    <ul><li>Scatti fronte e retro di ogni carta</li><li>L'app legge codice, nome e lingua</li><li>Tutto finisce nel tuo Google Drive</li></ul>
+    <button class="primary" style="margin-top:30px" data-next="2">Inizia</button>
+  </div>
+  <div class="step" data-s="2">
+    <h1>Collega Google Drive</h1>
+    <p>Foto ed elenco delle carte vengono salvati nel <b>tuo</b> Google Drive. L'app vede solo i file che crea lei.</p>
+    <button class="primary" style="margin-top:30px" id="obConnect">Collega Google Drive</button>
+    <button class="secondary" data-next="3">Più tardi</button>
+  </div>
+  <div class="step" data-s="3">
+    <h1>Prepara la postazione</h1>
+    <ul><li>Telefono fermo su un supporto, a 10–15 cm</li><li>Tappetino in tinta unita</li><li>Luce morbida, senza riflessi</li></ul>
+    <button class="primary" style="margin-top:30px" id="obDone">Apri la fotocamera</button>
+  </div>
+</div>
 
-// ---------- messa a fuoco ----------
-// Chrome/Brave su Android permettono di comandare la messa a fuoco solo su alcuni telefoni: se non si può, si salta.
-let camTrack = null, camCaps = {};
-async function setFocus(c){ try { await camTrack.applyConstraints({advanced: [c]}); return true; } catch(e) { return false; } }
-function focusInfo(){
-  const f = camCaps.focusMode || [];
-  return f.length ? "messa a fuoco comandabile (" + f.join(", ") + (camCaps.pointsOfInterest ? ", su un punto" : "") + ")" : "messa a fuoco automatica del telefono";
-}
-// mette a fuoco su un punto dell'inquadratura (x, y da 0 a 1)
-async function focusAt(x, y){
-  if(!camTrack) return;
-  const f = camCaps.focusMode || [], c = {};
-  if(camCaps.pointsOfInterest) c.pointsOfInterest = [{x, y}];
-  if(f.includes("single-shot")) c.focusMode = "single-shot"; else if(f.includes("continuous")) c.focusMode = "continuous";
-  if(Object.keys(c).length) await setFocus(c);
-}
-// nitidezza della zona del codice nell'anteprima (più è alta, più le scritte sono nette)
-function sharpness(){
-  const z = ZONES[$("game").value].code;
-  const sx = roi.x + roi.w*z[0], sy = roi.y + roi.h*z[2], sw = roi.w*(z[1]-z[0]), sh = roi.h*(z[3]-z[2]);
-  const Wd = 240, Hd = Math.max(8, Math.round(Wd*sh/sw)), c = document.createElement("canvas"); c.width = Wd; c.height = Hd;
-  const g = c.getContext("2d", {willReadFrequently:true}); g.drawImage(video, sx, sy, sw, sh, 0, 0, Wd, Hd);
-  const d = g.getImageData(0, 0, Wd, Hd).data, L = new Float32Array(Wd*Hd);
-  for(let i=0;i<L.length;i++) L[i] = 0.3*d[i*4] + 0.59*d[i*4+1] + 0.11*d[i*4+2];
-  let s = 0, s2 = 0, n = 0;
-  for(let y=1;y<Hd-1;y++) for(let x=1;x<Wd-1;x++){ const i = y*Wd + x, v = 4*L[i] - L[i-1] - L[i+1] - L[i-Wd] - L[i+Wd]; s += v; s2 += v*v; n++; }
-  return n ? s2/n - (s/n)*(s/n) : 0;
-}
-// prima dello scatto: fuoco sulla zona del codice, poi aspetta che l'immagine sia nitida e ferma (al massimo ~1,5 s)
-async function focusForShot(){
-  const z = ZONES[$("game").value].code;
-  await focusAt((roi.x + roi.w*(z[0]+z[1])/2) / video.videoWidth, (roi.y + roi.h*(z[2]+z[3])/2) / video.videoHeight);
-  let best = 0;
-  for(let k=0;k<10;k++){
-    await new Promise(r => setTimeout(r, 150));
-    const s = sharpness(); if(s > best) best = s;
-    if(k >= 3 && s >= best*0.9) break;
-  }
-}
-async function backToContinuous(){ if((camCaps.focusMode || []).includes("continuous")) await setFocus({focusMode: "continuous"}); }
-// appena una carta appoggiata resta ferma, fuoco automatico sulla zona del codice (una volta per carta)
-let focusedCard = false;
-async function autoFocusCard(present, still){
-  if(!present){ focusedCard = false; return; }
-  if(focusedCard || !still || !camTrack) return;
-  focusedCard = true;
-  const z = ZONES[$("game").value].code;
-  await focusAt((roi.x + roi.w*(z[0]+z[1])/2) / video.videoWidth, (roi.y + roi.h*(z[2]+z[3])/2) / video.videoHeight);
-  setTimeout(backToContinuous, 1200);
-}
+<div id="toast"></div>
 
-// ---------- comandi ----------
-$("start").onclick = async () => {
-  try {
-    audio = new (window.AudioContext || window.webkitAudioContext)();
-    const stream = await navigator.mediaDevices.getUserMedia({audio:false,
-      video:{facingMode:"environment", width:{ideal:3840}, height:{ideal:2160}}});
-    video.srcObject = stream; await video.play();
-    $("wrap").style.display = "block"; layout();
-    camTrack = stream.getVideoTracks()[0];
-    try { camCaps = camTrack.getCapabilities ? camTrack.getCapabilities() : {}; } catch(e) { camCaps = {}; }
-    await backToContinuous();
-    try { await navigator.wakeLock.request("screen"); } catch(e) {}
-    $("start").disabled = true; $("bg").disabled = false;
-    say("Fotocamera " + video.videoWidth + "×" + video.videoHeight + ", " + focusInfo() + ". Lascia il tappetino vuoto e premi il pulsante 2.");
-  } catch(e) { say("Fotocamera non disponibile (" + e.name + "). Apri la pagina in Chrome da un indirizzo https e consenti l'accesso."); }
-};
-function layout(){
-  const vw = video.videoWidth, vh = video.videoHeight;
-  if(!vw) return;
-  let h = vh*0.82, w = h*63/88;
-  if(w > vw*0.88){ w = vw*0.88; h = w*88/63; }
-  roi = {x:(vw-w)/2, y:(vh-h)/2, w, h};
-  $("wrap").style.width = "min(100%, " + (65*vw/vh) + "vh)";
-  Object.assign(guide.style, {left:roi.x/vw*100+"%", top:roi.y/vh*100+"%", width:w/vw*100+"%", height:h/vh*100+"%"});
-}
-// Chrome su Android spesso cambia risoluzione subito dopo l'avvio: si azzera il tappetino solo se il telefono ruota davvero
-video.addEventListener("resize", () => {
-  layout();
-  const o = video.videoWidth > video.videoHeight;
-  if(background && orient !== null && o !== orient){ background = null; stop(); $("run").disabled = true; say("Schermo ruotato: registra di nuovo il tappetino vuoto."); }
-  orient = o;
-});
-function ready(){ $("run").disabled = !(background && (backs.length || manual())); }
-function stop(){ running = false; $("run").textContent = "4. Avvia scansione"; showShot(); }
-
-$("bg").onclick = async () => {
-  $("bg").disabled = true; say("Misuro il tappetino, non muovere niente...");
-  const frames = [];
-  for(let k=0;k<6;k++){ frames.push(new Uint8ClampedArray(sample())); await new Promise(r => setTimeout(r, 120)); }
-  background = calibrate(frames); bgHi = grab(video, area(video.videoWidth, video.videoHeight));
-  $("bg").disabled = false; $("back").disabled = false; ready();
-  say((backs.length || manual() ? "Tappetino registrato. Puoi avviare la scansione." : "Ora appoggia il retro di una carta nella cornice e premi il pulsante 3.") + " (soglie " + PIX + "/" + STABLE_DIFF.toFixed(1) + ")");
-};
-$("back").onclick = () => {
-  const img = sample();
-  if(coverage(img, background) <= +$("pres").value){ say("Non rilevo la carta: controlla posizione, contrasto o sensibilità."); return; }
-  backs.push(new Uint8ClampedArray(img));
-  try { localStorage.setItem("backs", JSON.stringify(backs.map(a => Array.from(a)))); } catch(e) {}
-  ready(); say("Campioni di retro registrati: " + backs.length + ". Togli la carta e avvia la scansione.");
-};
-$("run").onclick = () => {
-  if(running){ stop(); say("Scansione in pausa."); return; }
-  running = true; prev = null; stable = 0; lastShot = null; lastScore = null;
-  $("run").textContent = "Metti in pausa"; showShot();
-  say(manual() ? (waitingBack ? "Gira la carta e premi SCATTA RETRO." : "Appoggia il FRONTE della carta e premi SCATTA FRONTE.") : "Appoggia una carta nella cornice."); tick();
-};
-$("discard").onclick = () => { pending = []; waitingBack = false; showShot(); say("Carta in corso scartata. Togli la carta e ricomincia."); };
-$("clearBacks").onclick = () => {
-  if($("clearBacks").dataset.sure !== "1"){ arm($("clearBacks")); return; }
-  backs = []; try { localStorage.removeItem("backs"); } catch(e) {}
-  stop(); ready(); disarm($("clearBacks")); say("Campioni di retro cancellati.");
-};
-$("wipe").onclick = () => {
-  if($("wipe").dataset.sure !== "1"){ arm($("wipe")); return; }
-  cards = []; store("clear"); render(); disarm($("wipe")); say("Elenco svuotato.");
-};
-function arm(b){ b.dataset.label = b.textContent; b.dataset.sure = "1"; b.textContent = "Premi ancora per confermare"; setTimeout(() => disarm(b), 4000); }
-function disarm(b){ if(b.dataset.sure === "1"){ b.dataset.sure = ""; b.textContent = b.dataset.label; } }
-function labels(){ $("vp").textContent = $("pres").value; }
-$("pres").oninput = labels; labels();
-
-// ---------- elenco ----------
-const rows = new Map();
-function counts(){
-  $("count").textContent = cards.length; $("zip").disabled = !cards.length;
-  $("send").disabled = !cards.some(c => c.state === "ok" && !c.sent);
-}
-function update(c){
-  const r = rows.get(c.id); if(!r) return;
-  if(document.activeElement !== r.inp) r.inp.value = c.code;
-  r.inp.disabled = c.sent;
-  const st = c.sent ? "Inviata a Drive" : c.state === "lettura" ? "Lettura del codice..." : c.state === "ok" ? "Codice pronto" : "DA CONTROLLARE";
-  r.name.textContent = c.name ? (c.nameOk ? "✔ " : "") + c.name + (c.number && c.number !== c.code ? "  " + c.number : "") + (c.setName ? " · " + c.setName : "") : "";
-  r.lg.value = c.lang; r.lg.disabled = c.sent || c.lang === "AUTO"; r.lg.style.display = c.lang === "AUTO" ? "none" : "";
-  r.note.textContent = st + " - " + c.game + (c.lang === "AUTO" ? "" : " " + c.lang) + (c.unsure ? " - fronte/retro incerti: usa ⇄ se sono scambiati" : "") + (c.error ? " - " + c.error : "");
-  r.note.className = c.state === "controllare" || c.error || c.unsure ? "warn" : "";
-  r.sw.disabled = c.sent;
-  r.ok.style.display = c.state === "controllare" ? "" : "none";
-  counts();
-}
-function save(c){ if(cards.includes(c)){ store("put", c); update(c); } }
-function addRow(c){
-  const row = document.createElement("div"); row.className = "card";
-  const urls = [];
-  for(const s of ["fronte","retro"]){ const im = document.createElement("img"); im.src = URL.createObjectURL(c[s]); urls.push(im.src); im.alt = s; row.append(im); }
-  const mid = document.createElement("div"); mid.className = "mid";
-  const inp = document.createElement("input"); inp.placeholder = "Codice";
-  const name = document.createElement("b"); name.className = "nm";
-  const note = document.createElement("small");
-  // lingua della singola carta, correggibile a mano
-  const lg = document.createElement("select"); lg.className = "lg";
-  for(const l of LANGS[c.game] || []) lg.add(new Option(l, l));
-  lg.onchange = () => { c.lang = lg.value; c.state = "controllare"; c.edited = true; c.name = ""; c.error = "premi OK per aggiornare il nome"; save(c); };
-  mid.append(inp, name, lg, note);
-  inp.oninput = () => { c.code = inp.value; c.state = "controllare"; c.edited = true; c.name = ""; save(c); };
-  const ok = document.createElement("button"); ok.textContent = "OK";
-  ok.onclick = async () => {
-    if(!c.code.trim()){ say("Scrivi il codice prima di confermare."); return; }
-    c.code = c.code.trim().toUpperCase(); c.edited = true; c.unsure = false; c.error = "cerco il nome..."; save(c);
-    const found = await identify(c).catch(() => false);
-    if(!found) c.error = c.error || "nome non trovato, invio solo il codice";
-    c.state = "ok"; save(c); autoSend();
-  };
-  // scambia fronte e retro e rilegge il codice dal nuovo fronte
-  const sw = document.createElement("button"); sw.textContent = "⇄"; sw.title = "Scambia fronte e retro";
-  sw.onclick = () => {
-    [c.fronte, c.retro] = [c.retro, c.fronte];
-    Object.assign(c, {unsure: false, edited: false, state: "lettura", code: "", name: "", error: ""});
-    store("put", c); render(); enqueue(c);
-  };
-  const del = document.createElement("button"); del.textContent = "X";
-  del.onclick = () => {
-    if(del.dataset.sure !== "1"){ arm(del); return; }
-    cards.splice(cards.indexOf(c),1); store("delete", c.id); urls.forEach(URL.revokeObjectURL); rows.delete(c.id); row.remove(); counts();
-  };
-  row.append(mid, ok, sw, del); $("list").prepend(row);
-  rows.set(c.id, {inp, name, lg, note, ok, sw}); update(c);
-}
-function render(){ rows.clear(); $("list").textContent = ""; cards.forEach(addRow); counts(); }
-
-// ---------- lettura codice (sul telefono) ----------
-let worker = null, queue = Promise.resolve();
-function getWorker(){
-  if(!worker) worker = (async () => {
-    const w = await Tesseract.createWorker("eng");
-    await w.setParameters({tessedit_pageseg_mode:"11", tessedit_char_whitelist:"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/. "});
-    return w;
-  })().catch(e => { worker = null; throw e; });
-  return worker;
-}
-function parseCode(text, game, fixedSet){
-  const t = text.replace(/[–—_]/g, "-");
-  const dig = s => s.toUpperCase().replace(/[OQD]/g,"0").replace(/[IL]/g,"1").replace(/S/g,"5").replace(/B/g,"8").replace(/Z/g,"2");
-  if(game === "One Piece"){
-    const u = t.toUpperCase();
-    let m = u.match(/(PRB|[O0]P|ST|EB) ?([0-9OQDILSBZ]{2}) ?-? ?([0-9OQDILSBZ]{3})/);
-    if(m) return {code: m[1].replace("0P","OP") + dig(m[2]) + "-" + dig(m[3]), full:true};
-    m = u.match(/(?:^|[^A-Z])P ?- ?(\d{3})(?!\d)/);
-    return m ? {code:"P-" + m[1], full:true} : null;
-  }
-  const n = t.match(/([0-9OIl]{3}) ?\/ ?([0-9OIl]{3})/);
-  if(!n) return null;
-  // carte occidentali recenti: sigla set + lingua stampate in basso (es. "PAL IT 001/193")
-  const west = t.match(/\b([A-Z]{3}) ?(EN|IT|FR|DE|ES)\b/);
-  const asia = t.match(/\b(CSV?\d{1,2}(?:\.\d)?[A-Z]?|SV\d{1,2}[A-Z]?|SM\d{1,2}[A-Z]?|S\d{1,2}[A-Z]?|M\d[A-Z]?)\b/i);
-  const lang = west ? west[2] : asia ? (/^CS/i.test(asia[1]) ? "CN" : "JP") : "";
-  const set = fixedSet || (west ? west[1] : asia ? asia[1].toUpperCase() : "");
-  return {code: (set ? set + " " : "") + dig(n[1]) + "/" + dig(n[2]), full: !!set, lang};
-}
-// One Piece: il codice è uguale in ogni lingua, quindi si guarda il testo della carta.
-// Se l'OCR inglese trova parole inglesi comuni la carta è EN, altrimenti JP.
-// solo parole di almeno 3 lettere: quelle più corte comparirebbero per caso anche leggendo il giapponese
-const EN_WORDS = ["the","your","this","you","may","card","cards","opponent","opponent's","turn","character","characters","add","hand","deck","play","rest","gains","during","from","when","then","other","and","give","power","cost","base","attack","attacking","leader","life","trash","draw","reveal","place","bottom","top","instead"];
-async function readLangOP(w, bmp, card){
-  const c = document.createElement("canvas"); const sx = card.x + card.w*0.05, sw = card.w*0.9, sy = card.y + card.h*0.45, sh = card.h*0.42;
-  c.width = 1600; c.height = Math.round(1600*sh/sw);
-  const g = c.getContext("2d"); g.filter = "grayscale(1) contrast(1.4)";
-  g.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
-  const words = (await w.recognize(c)).data.text.toLowerCase().match(/[a-z']+/g) || [];
-  const hits = new Set(words.filter(x => EN_WORDS.includes(x)));
-  return hits.size >= 2 ? "EN" : "JP";
-}
-function band(bmp, x0, x1, invert){
-  const sx = bmp.width*x0, sw = bmp.width*(x1-x0), sy = bmp.height*0.80, sh = bmp.height*0.19;
-  const c = document.createElement("canvas"); c.width = 1600; c.height = Math.round(1600*sh/sw);
-  const g = c.getContext("2d"); g.filter = "grayscale(1) contrast(1.5)" + (invert ? " invert(1)" : "");
-  g.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
-  return c;
-}
-// trova la carta dentro la foto. Prova più criteri (diverso dal bordo della foto, chiaro, scuro, colorato)
-// e tiene il rettangolo con le proporzioni di una carta (88x63): regge anche tappetini con texture o luce non uniforme
-function locateCard(bmp){
-  const S = 300, h = Math.round(S*bmp.height/bmp.width), cv = document.createElement("canvas"); cv.width = S; cv.height = h;
-  const g = cv.getContext("2d", {willReadFrequently:true}); g.drawImage(bmp, 0, 0, S, h);
-  const d = g.getImageData(0, 0, S, h).data, N = S*h, lum = new Float32Array(N), sat = new Float32Array(N);
-  for(let i=0;i<N;i++){ const r = d[i*4], gg = d[i*4+1], b = d[i*4+2]; lum[i] = 0.3*r + 0.59*gg + 0.11*b; sat[i] = Math.max(r,gg,b) - Math.min(r,gg,b); }
-  const otsu = arr => { const hist = new Array(256).fill(0); for(const v of arr) hist[Math.max(0, Math.min(255, v|0))]++; let sum = 0; for(let i=0;i<256;i++) sum += i*hist[i];
-    let sB = 0, wB = 0, best = 0, t = 128; for(let i=0;i<256;i++){ wB += hist[i]; if(!wB) continue; const wF = N - wB; if(!wF) break; sB += i*hist[i]; const mB = sB/wB, mF = (sum - sB)/wF, v = wB*wF*(mB - mF)*(mB - mF); if(v > best){ best = v; t = i; } } return t; };
-  const border = []; for(let x=0;x<S;x+=3) border.push(S + x, (h-2)*S + x); for(let y=0;y<h;y+=3) border.push(y*S + 1, y*S + S - 2);
-  const med = [0,1,2].map(k => border.map(i => d[i*4+k]).sort((a,b) => a-b)[border.length >> 1]);
-  const tl = otsu(lum), ts = otsu(sat);
-  const tests = [
-    i => Math.abs(d[i*4]-med[0]) + Math.abs(d[i*4+1]-med[1]) + Math.abs(d[i*4+2]-med[2]) > 70,
-    i => lum[i] > tl, i => lum[i] <= tl, i => sat[i] > Math.max(40, ts)
-  ];
-  // tratto continuo più lungo sopra il 35% del massimo (ignora le zone di tappetino separate dalla carta)
-  const run = arr => { const t = Math.max(...arr)*0.35; let bs = -1, be = -1, s = -1;
-    for(let i=0;i<=arr.length;i++){ if(i < arr.length && arr[i] > t){ if(s < 0) s = i; } else if(s >= 0){ if(i - 1 - s > be - bs){ bs = s; be = i - 1; } s = -1; } } return [bs, be]; };
-  let best = null;
-  for(const test of tests){
-    const rows = new Uint32Array(h), cols = new Uint32Array(S);
-    for(let y=0;y<h;y++) for(let x=0;x<S;x++) if(test(y*S + x)){ rows[y]++; cols[x]++; }
-    const [y0, y1] = run(rows), [x0, x1] = run(cols);
-    if(x0 < 0 || y0 < 0) continue;
-    const w = x1 - x0 + 1, hh = y1 - y0 + 1, area = w*hh/N, err = Math.abs(Math.log((hh/w)/(88/63)));
-    if(area < 0.08 || area > 0.97) continue;
-    if(!best || err < best.err) best = {x0, y0, w, hh, err};
-  }
-  if(!best || best.err > 0.15) return {x:0, y:0, w:bmp.width, h:bmp.height};     // non trovata: tutta la foto
-  const k = bmp.width / S;
-  return {x: best.x0*k, y: best.y0*k, w: best.w*k, h: best.hh*k};
-}
-// striscia sottile della carta, ingrandita e in bianco/nero (soglia di Otsu), con bordo bianco per Tesseract
-function stripCrop(bmp, card, rx0, rx1, ry0, ry1, invert){
-  const sx = card.x + card.w*rx0, sy = card.y + card.h*ry0, sw = card.w*(rx1-rx0), sh = card.h*(ry1-ry0);
-  const H = 90, Wd = Math.max(1, Math.round(H*sw/sh)), c = document.createElement("canvas"); c.width = Wd; c.height = H;
-  const g = c.getContext("2d", {willReadFrequently:true}); g.filter = "grayscale(1)"; g.drawImage(bmp, sx, sy, sw, sh, 0, 0, Wd, H);
-  const im = g.getImageData(0, 0, Wd, H), a = im.data, hist = new Array(256).fill(0);
-  for(let i=0;i<a.length;i+=4) hist[a[i]]++;
-  const tot = Wd*H; let sum = 0; for(let i=0;i<256;i++) sum += i*hist[i];
-  let sB = 0, wB = 0, best = 0, thr = 128;
-  for(let i=0;i<256;i++){ wB += hist[i]; if(!wB) continue; const wF = tot - wB; if(!wF) break; sB += i*hist[i]; const mB = sB/wB, mF = (sum - sB)/wF, v = wB*wF*(mB - mF)*(mB - mF); if(v > best){ best = v; thr = i; } }
-  for(let i=0;i<a.length;i+=4){ let v = a[i] > thr ? 255 : 0; if(invert) v = 255 - v; a[i] = a[i+1] = a[i+2] = v; }
-  g.putImageData(im, 0, 0);
-  const o = document.createElement("canvas"); o.width = Wd + 40; o.height = H + 40;
-  const og = o.getContext("2d"); og.fillStyle = "#fff"; og.fillRect(0, 0, o.width, o.height); og.drawImage(c, 20, 20);
-  return o;
-}
-const CODE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/ ", ALL_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/. ";
-// riquadri (in frazioni della carta: x0, x1, y0, y1), volutamente larghi perché la posizione varia da carta a carta
-const ZONES = {
-  "One Piece": {code: [0.50, 0.97, 0.83, 1.00], name: [0.08, 0.92, 0.74, 0.93]},
-  "Pokemon":   {code: [0.02, 0.60, 0.83, 1.00], name: [0.04, 0.80, 0.02, 0.14]}
-};
-// testo letto nel riquadro del nome (chiaro su scuro e scuro su chiaro)
-async function readName(w, bmp, card, game){
-  const [x0, x1, y0, y1] = ZONES[game].name;
-  const sx = card.x + card.w*x0, sw = card.w*(x1-x0), sy = card.y + card.h*y0, sh = card.h*(y1-y0);
-  let text = "";
-  for(const inv of [false, true]){
-    const cv = document.createElement("canvas"); cv.width = 1400; cv.height = Math.round(1400*sh/sw);
-    const g = cv.getContext("2d"); g.filter = "grayscale(1) contrast(1.6)" + (inv ? " invert(1)" : "");
-    g.drawImage(bmp, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
-    text += " " + (await w.recognize(cv)).data.text;
-  }
-  return text;
-}
-// il nome del database compare nel testo letto? Una lettera sbagliata è tollerata solo nelle parole di 5+ lettere
-function nameMatches(dbName, text){
-  const norm = s => String(s || "").toUpperCase().normalize("NFD").replace(/[^A-Z0-9 ]+/g, " ");
-  const T = norm(text).replace(/ /g, "");
-  const words = norm(dbName).split(" ").filter(x => x.length >= 3);
-  if(!words.length || !T) return false;
-  const near = word => {
-    if(T.includes(word)) return true;
-    if(word.length < 5) return false;
-    for(let i = 0; i + word.length <= T.length; i++){ let diff = 0; for(let k = 0; k < word.length && diff <= 1; k++) if(T[i+k] !== word[k]) diff++; if(diff <= 1) return true; }
-    return false;
-  };
-  return words.filter(near).length >= Math.ceil(words.length / 2);
-}
-async function readCode(c){
-  const w = await getWorker(), bmp = await createImageBitmap(c.fronte), card = locateCard(bmp);
-  const found = new Map(), langVotes = {};
-  const add = r => {
-    if(!r) return false;
-    if(r.lang) langVotes[r.lang] = (langVotes[r.lang] || 0) + 1;
-    const f = found.get(r.code) || {...r, n:0}; f.n++; found.set(r.code, f);
-    return f.n >= 2 && f.full;
-  };
-  // 1) strisce sottili nella zona del codice: One Piece in basso a destra, Pokemon in basso a sinistra
-  const [x0, x1, cy0, cy1] = ZONES[c.game].code;
-  await w.setParameters({tessedit_char_whitelist: CODE_CHARS});
-  let done = false;
-  for(let y = cy0; y + 0.035 <= cy1 + 0.005 && !done; y += 0.015)
-    for(const inv of [true, false]){
-      if(add(parseCode((await w.recognize(stripCrop(bmp, card, x0, x1, y, y + 0.035, inv))).data.text, c.game, c.set))){ done = true; break; }
-    }
-  // 2) riquadro del nome: serve a confermare il codice (e a volte contiene anche il codice)
-  await w.setParameters({tessedit_char_whitelist: ALL_CHARS});
-  const nameText = await readName(w, bmp, card, c.game);
-  if(!done) done = add(parseCode(nameText, c.game, c.set));
-  // 3) se non basta: le fasce larghe del metodo precedente
-  if(!done){
-    const side = c.game === "One Piece" ? [0.45, 1] : [0, 0.6];
-    for(const p of [[...side,false], [...side,true], [0,1,false], [0,1,true]])
-      if(add(parseCode((await w.recognize(band(bmp, ...p))).data.text, c.game, c.set))) break;
-  }
-  let lang = Object.keys(langVotes).sort((a,b) => langVotes[b] - langVotes[a])[0] || "";
-  if(c.lang === "AUTO" && c.game === "One Piece") lang = await readLangOP(w, bmp, card);
-  const list = [...found.values()].sort((a,b) => (b.full - a.full) || (b.n - a.n));
-  const best = list[0];
-  if(!best) return {code:"", sure:false, lang, nameText};
-  // sicuro solo se letto due volte uguale e senza un'altra lettura altrettanto frequente
-  return {code: best.code, sure: best.full && best.n >= 2 && !list.some(o => o !== best && o.full && o.n >= best.n), lang, nameText,
-    single: best.full && list.filter(o => o.full).length === 1};       // una sola lettura completa, nessuna alternativa
-}
-function enqueue(c){
-  queue = queue.then(async () => {
-    if(!cards.includes(c) || c.edited) return;
-    try {
-      const r = await readCode(c);
-      if(c.edited) return;
-      c.code = r.code; c.state = r.sure ? "ok" : "controllare";
-      const auto = c.lang === "AUTO";
-      if(auto){
-        c.lang = r.lang || (c.game === "One Piece" ? "EN" : "IT");
-        if(!r.lang){ c.state = "controllare"; c.error = "lingua non riconosciuta: controllala"; }
-      }
-      if(c.code){
-        const found = await identify(c);
-        if(c.edited) return;
-        if(!found){ c.state = "controllare"; c.error = c.error || "nome non trovato: controlla il codice"; }
-        else if(auto && !r.lang && c.game !== "One Piece"){ c.state = "controllare"; c.error = "lingua non riconosciuta: controllala"; }
-        else {
-          // il nome stampato sulla carta coincide con quello del database? (i nomi giapponesi non si possono leggere)
-          c.nameOk = nameMatches(c.name, r.nameText);
-          if(r.sure || c.nameOk) c.state = "ok";
-          else if(r.single && c.lang === "JP") c.state = "ok";
-          else if(r.single){ c.state = "controllare"; c.error = "nome sulla carta non confermato: controlla"; }
-        }
-      }
-    } catch(e) { if(c.edited) return; c.state = "controllare"; c.error = "lettura non disponibile, controlla la connessione"; }
-    if(c.unsure) c.state = "controllare";
-    save(c); autoSend();
-  });
-}
-
-// ---------- nome della carta dal codice (database pubblici) ----------
-// One Piece: optcgapi.com   Pokemon: api.tcgdex.net (nomi anche in italiano e giapponese)
-const TCGDEX = "https://api.tcgdex.net/v2/";
-const cache = new Map();
-async function getJSON(u){
-  if(!cache.has(u)) cache.set(u, fetch(u).then(r => r.ok ? r.json() : null).catch(() => null));
-  const v = await cache.get(u);
-  if(v === null) cache.delete(u);
-  return v;
-}
-async function identify(c){
-  c.name = ""; c.setName = ""; c.number = ""; c.rarity = ""; c.error = "";
-  const code = c.code.trim().toUpperCase();
-  if(!code) return false;
-  if(c.game === "One Piece"){
-    const kind = code.startsWith("P-") ? "promos" : code.startsWith("ST") ? "decks" : "sets";
-    const list = await getJSON("https://optcgapi.com/api/" + kind + "/card/" + encodeURIComponent(code) + "/");
-    if(!Array.isArray(list) || !list.length) return false;
-    const base = list.find(x => !/\(/.test(x.card_name || "")) || list[0];
-    c.name = String(base.card_name || "").replace(/\s*-\s*[A-Z0-9]+-\d+\s*$/, "").replace(/\s*\([^)]*\)\s*$/, "").trim();
-    c.setName = base.set_name || ""; c.number = code; c.rarity = base.rarity || "";
-    return !!c.name;
-  }
-  const m = code.match(/^(?:(\S+)\s+)?(\d+)\/(\d+)$/);
-  if(!m) return false;
-  const setCode = m[1], num = m[2], total = m[3];
-  const lang = {IT:"it", FR:"fr", DE:"de", ES:"es", JP:"ja", KR:"ko", CN:"zh-cn"}[c.lang] || "en";
-  c.number = num + "/" + total;
-  let ids = [];
-  if(setCode && lang !== "it" && lang !== "en") ids = [setCode];          // sigle asiatiche (SV2a, SV8...) = id del set
-  else if(setCode){ const s = await getJSON(TCGDEX + "en/sets?abbreviation.official=" + encodeURIComponent(setCode)); if(Array.isArray(s)) ids = s.map(x => x.id); }
-  else { const s = await getJSON(TCGDEX + lang + "/sets?cardCount.official=" + Number(total)); if(Array.isArray(s)) ids = s.map(x => x.id); }
-  let found = [];
-  for(const id of ids.slice(0, 6)){
-    let card = null, inLang = false;
-    for(const l of [lang, "en"]){
-      for(const n of [num, String(Number(num))]){
-        card = await getJSON(TCGDEX + l + "/sets/" + encodeURIComponent(id) + "/" + n);
-        if(card && card.name) break;
-      }
-      if(card && card.name){ inLang = l === lang; break; }
-    }
-    if(card && card.name) found.push({...card, inLang});
-  }
-  // se più set hanno quel numero, vale quello che esiste nella lingua della carta
-  if(found.length > 1 && found.filter(f => f.inLang).length === 1) found = found.filter(f => f.inLang);
-  if(found.length > 1){ c.error = "più set possibili: scrivi la sigla del set"; return false; }
-  if(!found.length) return false;
-  c.name = found[0].name; c.setName = (found[0].set && found[0].set.name) || ""; c.rarity = found[0].rarity || "";
-  return true;
-}
-
-// ---------- invio a Google Drive ----------
-const toB64 = blob => new Promise((res,rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-let sending = false;
-async function sendAll(){
-  if(sending) return;
-  const url = $("url").value.trim(), key = $("key").value;
-  if(!url.startsWith("https://script.google.com/") || !key){ say("Inserisci indirizzo dello script e chiave nel riquadro Google Drive."); return; }
-  sending = true;
-  let done = 0, c;
-  while((c = cards.find(x => x.state === "ok" && !x.sent))){
-    try {
-      const base = (c.code.replace(/[^A-Za-z0-9-]+/g,"-") || "SENZA-CODICE") + "_" + c.lang + "_" + day(c.id) + "_" + (c.id % 1000000);
-      const r = await fetch(url, {method:"POST", body: JSON.stringify({key, id:String(c.id), date:new Date(c.id).toISOString(),
-        game:c.game, lang:c.lang, code:c.code, name:c.name||"", set:c.setName||"", number:c.number||"", rarity:c.rarity||"", base, fronte: await toB64(c.fronte), retro: await toB64(c.retro)})});
-      const j = await r.json();
-      if(!j.ok) throw new Error(j.error || "errore dello script");
-      c.sent = true; c.error = ""; c.urlFronte = j.fronte || ""; c.urlRetro = j.retro || ""; save(c); done++;
-    } catch(e) { c.error = "invio fallito: " + e.message; save(c); break; }
-  }
-  sending = false;
-  if(done) say("Carte inviate a Drive: " + done);
-}
-function autoSend(){ if($("auto").checked && $("url").value && $("key").value) sendAll(); }
-$("send").onclick = sendAll;
-
-// ---------- impostazioni ----------
-const LANGS = {"One Piece":["EN","JP"], "Pokemon":["IT","EN","FR","DE","ES","JP","KR","CN"]};
-function langs(sel){
-  $("lang").textContent = "";
-  $("lang").add(new Option("Lingua automatica", "AUTO"));
-  for(const l of LANGS[$("game").value]) $("lang").add(new Option(l, l));
-  $("lang").value = sel && [...$("lang").options].some(o => o.value === sel) ? sel : "AUTO";
-  $("set").style.display = $("game").value === "Pokemon" ? "" : "none";
-}
-const saved = (() => { try { return JSON.parse(localStorage.getItem("settings") || "{}"); } catch(e) { return {}; } })();
-if(saved.game) $("game").value = saved.game;
-langs(saved.lang);
-$("url").value = saved.url || ""; $("key").value = saved.key || ""; $("auto").checked = !!saved.auto;
-$("manual").checked = saved.manual !== false;           // modalità con tasto attiva di default
-function keep(){ try { localStorage.setItem("settings", JSON.stringify({game:$("game").value, lang:$("lang").value, url:$("url").value.trim(), key:$("key").value, auto:$("auto").checked, manual:$("manual").checked})); } catch(e) {} }
-$("manual").onchange = () => { keep(); pending = []; waitingBack = false; showShot(); ready(); };
-// riquadri gialli dentro la cornice: dove deve cadere il codice e dove il nome (larghi, non serve precisione)
-function drawZones(){
-  const z = ZONES[$("game").value];
-  for(const [id, [x0, x1, y0, y1]] of [["zCode", z.code], ["zName", z.name]])
-    Object.assign($(id).style, {left: x0*100 + "%", width: (x1-x0)*100 + "%", top: y0*100 + "%", height: (y1-y0)*100 + "%"});
-}
-drawZones();
-$("game").onchange = () => { langs(); $("set").value = ""; keep(); drawZones(); };
-for(const id of ["lang","url","key","auto"]) $(id).onchange = keep;
-
-// ---------- ZIP senza compressione ----------
-const CRC = new Uint32Array(256).map((_,n) => { for(let k=0;k<8;k++) n = n&1 ? 0xEDB88320 ^ (n>>>1) : n>>>1; return n>>>0; });
-function crc32(d){ let c = ~0; for(let i=0;i<d.length;i++) c = CRC[(c ^ d[i]) & 255] ^ (c>>>8); return (~c)>>>0; }
-function makeZip(files){
-  const enc = new TextEncoder(), parts = [], central = [];
-  const now = new Date();
-  const time = now.getHours()<<11 | now.getMinutes()<<5 | now.getSeconds()>>1;
-  const date = (now.getFullYear()-1980)<<9 | (now.getMonth()+1)<<5 | now.getDate();
-  let offset = 0;
-  const head = (size, fields) => { const v = new DataView(new ArrayBuffer(size)); let p = 0; for(const [n,val] of fields){ n===2 ? v.setUint16(p,val,true) : v.setUint32(p,val,true); p+=n; } return new Uint8Array(v.buffer); };
-  for(const f of files){
-    const name = enc.encode(f.name), crc = crc32(f.data), n = f.data.length;
-    const common = [[2,20],[2,0x800],[2,0],[2,time],[2,date],[4,crc],[4,n],[4,n],[2,name.length],[2,0]];
-    parts.push(head(30, [[4,0x04034b50], ...common]), name, f.data);
-    central.push(head(46, [[4,0x02014b50],[2,20], ...common, [2,0],[2,0],[2,0],[4,0],[4,offset]]), name);
-    offset += 30 + name.length + n;
-  }
-  const csize = central.reduce((s,a) => s+a.length, 0);
-  const end = head(22, [[4,0x06054b50],[2,0],[2,0],[2,files.length],[2,files.length],[4,csize],[4,offset],[2,0]]);
-  return new Blob([...parts, ...central, end], {type:"application/zip"});
-}
-const pad = n => String(n).padStart(2,"0");
-function day(t){ const d = new Date(t); return "" + d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()); }
-$("zip").onclick = async () => {
-  say("Preparo l'archivio...");
-  const files = [], lines = ["numero;gioco;lingua;codice;nome;set;numero_carta;rarita;stato;file_fronte;file_retro;link_fronte;link_retro"];
-  for(let i=0;i<cards.length;i++){
-    const c = cards[i], code = c.code.trim().toUpperCase();
-    const safe = code.replace(/[^A-Z0-9-]+/g,"-") || "SENZA-CODICE";
-    const base = safe + "_" + day(c.id) + "_" + String(i+1).padStart(3,"0");
-    for(const s of ["fronte","retro"]) files.push({name: base+"_"+s+".jpg", data: new Uint8Array(await c[s].arrayBuffer())});
-    const q = v => '"' + (/^[=+\-@]/.test(v) ? "'" : "") + v.replace(/"/g,'""') + '"';
-    lines.push([i+1, c.game||"", c.lang||"", q(code), q(c.name||""), q(c.setName||""), q(c.number||""), q(c.rarity||""), c.state === "ok" ? "pronto" : "da controllare", base+"_fronte.jpg", base+"_retro.jpg", c.urlFronte||"", c.urlRetro||""].join(";"));
-  }
-  files.push({name:"elenco-carte-" + day(Date.now()) + ".csv", data: new TextEncoder().encode("﻿" + lines.join("\r\n"))});
-  const a = document.createElement("a"); a.href = URL.createObjectURL(makeZip(files));
-  a.download = "carte-" + day(Date.now()) + ".zip"; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  say("Archivio scaricato: controlla la cartella Download prima di svuotare l'elenco.");
-};
-
-openDb().then(d => {
-  db = d;
-  if(!db) return;
-  const r = db.transaction("cards").objectStore("cards").getAll();
-  r.onsuccess = () => { cards = r.result.concat(cards); render(); cards.filter(c => c.state === "lettura").forEach(enqueue); };
-});
-</script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script src="app.js"></script>
 </body>
 </html>
