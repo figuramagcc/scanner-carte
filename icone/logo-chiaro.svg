@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <title>Scanner carte</title>
+  <circle cx="60" cy="60" r="38" fill="none" stroke="#000" stroke-width="6"/>
+  <rect x="47" y="41" width="26" height="38" rx="4" fill="#000"/>
+</svg>
