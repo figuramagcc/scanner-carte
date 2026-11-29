@@ -1,0 +1,76 @@
+name: Crea APK Android
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android/app/**'
+      - 'android/*.gradle'
+      - '.github/workflows/apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Chiave di firma
+        env:
+          KS_PASS: ${{ secrets.APK_PASSWORD }}
+        run: |
+          if [ -z "$KS_PASS" ]; then
+            echo "::error::Manca il segreto APK_PASSWORD (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+          if [ ! -f android/firma.p12 ]; then
+            keytool -genkeypair -storetype PKCS12 -keystore android/firma.p12 -alias scanner \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=Scanner carte, O=Figurama, C=IT"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add android/firma.p12
+            git commit -m "Chiave di firma dell'APK (protetta da password)"
+            git push
+          fi
+          FP=$(keytool -list -v -keystore android/firma.p12 -storepass "$KS_PASS" -alias scanner | grep 'SHA256:' | head -1 | sed 's/.*SHA256: //')
+          echo "FP=$FP" >> "$GITHUB_ENV"
+
+      - name: Compila l'APK
+        working-directory: android
+        env:
+          KS_PASS: ${{ secrets.APK_PASSWORD }}
+          KS_PATH: ${{ github.workspace }}/android/firma.p12
+          VERSION_CODE: ${{ github.run_number }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepara i file
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk out/scanner-carte.apk
+          printf '[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"it.figurama.scannercarte","sha256_cert_fingerprints":["%s"]}}]\n' "$FP" > out/assetlinks.json
+          echo "Impronta della firma: $FP" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Pubblica la versione
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: Scanner carte per Android (versione ${{ github.run_number }})
+          body: |
+            Scarica **scanner-carte.apk** dal telefono Android e aprilo per installarlo.
+            Link fisso all'ultima versione: https://github.com/figuramagcc/scanner-carte/releases/latest/download/scanner-carte.apk
+          files: |
+            out/scanner-carte.apk
+            out/assetlinks.json
+          make_latest: true
