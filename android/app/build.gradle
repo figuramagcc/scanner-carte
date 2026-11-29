@@ -1,0 +1,43 @@
+// App Android "Scanner carte": apre l'app web a tutto schermo dentro Chrome (Trusted Web Activity).
+// Fotocamera, accesso Google e dati restano quelli di Chrome, quindi funziona come la versione web.
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'it.figurama.scannercarte'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'it.figurama.scannercarte'
+        minSdk 21
+        targetSdk 34
+        versionCode((System.getenv('VERSION_CODE') ?: '1') as int)
+        versionName "2.0." + (System.getenv('VERSION_CODE') ?: '1')
+    }
+
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('KS_PATH') ?: 'firma.p12')
+            storePassword System.getenv('KS_PASS')
+            keyAlias 'scanner'
+            keyPassword System.getenv('KS_PASS')
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}
